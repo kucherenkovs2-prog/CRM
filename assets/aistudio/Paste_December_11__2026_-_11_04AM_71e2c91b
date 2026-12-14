@@ -1,0 +1,2816 @@
+<style>
+    /* Стили для главного выпадающего меню-заголовка */
+    .app-main-title-dropdown .dropdown-toggle {
+        font-size: 2.2rem; /* Огромный текст, как на макете */
+        font-weight: 400;
+        color: #212529;
+        background: transparent;
+        border: none;
+        box-shadow: none !important;
+        padding: 0;
+        transition: color 0.2s;
+    }
+    .app-main-title-dropdown .dropdown-toggle:hover,
+    .app-main-title-dropdown .dropdown-toggle:focus {
+        color: #0d6efd;
+    }
+    .app-main-title-dropdown .dropdown-toggle::after {
+        margin-left: 0.6rem;
+        vertical-align: middle;
+        font-size: 1.5rem;
+    }
+    .app-main-title-dropdown .dropdown-item.active, 
+    .app-main-title-dropdown .dropdown-item:active {
+        background-color: #0d6efd;
+        color: white !important;
+    }
+
+    /* Дополнительные глобальные стили для гарантированного горизонтального отображения под-вкладок */
+    #mdrStagesTabs {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: wrap !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        gap: 8px !important;
+        border: none !important;
+        padding: 0 0 1rem 0 !important;
+        margin: 0 0 1rem 0 !important;
+        float: none !important;
+        list-style: none !important;
+    }
+    #mdrStagesTabs .nav-item {
+        display: inline-block !important;
+        width: auto !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        float: none !important;
+    }
+    #mdrStagesTabs .nav-link {
+        display: inline-block !important;
+        width: auto !important;
+        white-space: nowrap !important;
+        font-size: 0.82rem !important;
+        padding: 6px 14px !important;
+        border-radius: 50px !important;
+        border: 1px solid #dee2e6 !important;
+        background-color: #f8f9fa !important;
+        color: #495057 !important;
+        transition: all 0.2s ease !important;
+        box-shadow: none !important;
+    }
+    #mdrStagesTabs .nav-link.active {
+        background-color: #0d6efd !important;
+        color: #fff !important;
+        border-color: #0d6efd !important;
+    }
+    #mdrStagesTabs .nav-link:hover:not(.active) {
+        background-color: #e9ecef !important;
+        color: #0b5ed7 !important;
+    }
+
+    /* Стили для секций подвкладки "Монтаж и выдача ключей" */
+    .mdr-stage-section {
+        background: #f8f9fa;
+        border: 1px solid #e9ecef;
+        border-radius: 14px;
+        padding: 1rem 1.25rem;
+    }
+    .mdr-stage-section-title {
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: #212529;
+        margin-bottom: 0.85rem;
+        padding-bottom: 0.5rem;
+        border-bottom: 1px solid #dee2e6;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    /* Стили стартовой страницы: Горизонтальная Воронка, Обращения по М2.0 и Распределение адресов */
+    .start-section-card {
+        background: #ffffff;
+        border: 1px solid #e9ecef;
+        border-radius: 18px;
+        box-shadow: 0 4px 20px rgba(16, 95, 223, 0.04);
+        padding: 1.5rem;
+    }
+
+    /* Горизонтальная сетка воронки */
+    .start-funnel-horizontal-grid {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(155px, 1fr));
+        gap: 12px;
+        overflow-x: auto;
+        padding-bottom: 6px;
+    }
+    @media (max-width: 1200px) {
+        .start-funnel-horizontal-grid {
+            grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+        }
+    }
+
+    .funnel-stage-card {
+        cursor: pointer;
+        border: 1px solid #e4e9f2;
+        border-radius: 16px;
+        padding: 1rem 0.9rem;
+        background: #fcfdff;
+        transition: all 0.2s ease;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        position: relative;
+    }
+    .funnel-stage-card:hover {
+        border-color: #105fdf;
+        background: #f4f8ff;
+        transform: translateY(-2px);
+        box-shadow: 0 6px 16px rgba(16, 95, 223, 0.1);
+    }
+
+    /* Одинаковый визуально круг этапа: белый фон, синяя цифра, синий средний контур */
+    .funnel-step-circle {
+        width: 34px;
+        height: 34px;
+        min-width: 34px;
+        min-height: 34px;
+        border-radius: 50%;
+        background-color: #ffffff;
+        color: #105fdf;
+        border: 2.5px solid #105fdf;
+        font-weight: 700;
+        font-size: 0.92rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        line-height: 1;
+        box-sizing: border-box;
+    }
+
+    .funnel-bar-track {
+        height: 8px;
+        background-color: #eef2f7;
+        border-radius: 999px;
+        overflow: hidden;
+    }
+    .funnel-bar-fill {
+        height: 100%;
+        background-color: #105fdf;
+        border-radius: 999px;
+        transition: width 0.45s ease;
+    }
+
+    /* Карточки обращений по М2.0 под воронкой (защита от наложения и обрезания) */
+    .m2-lead-group-card {
+        display: block !important;
+        position: relative !important;
+        width: 100% !important;
+        height: auto !important;
+        min-height: 54px !important;
+        margin: 0 !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 14px !important;
+        background-color: #ffffff !important;
+        overflow: hidden !important;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+    }
+    .m2-lead-group-header {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 14px !important;
+        padding: 13px 18px !important;
+        background-color: #f8fafc !important;
+        cursor: pointer !important;
+        user-select: none;
+        line-height: 1.4 !important;
+        transition: background-color 0.15s ease;
+    }
+    .m2-lead-group-header:hover {
+        background-color: #f1f6ff !important;
+    }
+    .m2-lead-address-text {
+        font-weight: 600;
+        font-size: 0.95rem;
+        color: #1e293b;
+        word-break: break-word;
+        white-space: normal;
+        line-height: 1.35;
+    }
+    .m2-lead-chevron {
+        transition: transform 0.2s ease;
+        flex-shrink: 0;
+    }
+    .m2-lead-chevron.rotated {
+        transform: rotate(180deg);
+    }
+
+    /* Таблица распределения адресов (РИМ УВБ) */
+    .rim-assign-table th {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #475569;
+        background-color: #f8fafc;
+        vertical-align: middle;
+        white-space: nowrap;
+    }
+    .rim-assign-table td {
+        font-size: 0.85rem;
+        vertical-align: middle;
+    }
+    .rim-assign-input {
+        min-width: 155px;
+        font-size: 0.82rem !important;
+    }
+    .rim-assign-input-date {
+        min-width: 135px;
+        font-size: 0.82rem !important;
+    }
+    .rim-assign-input-num {
+        min-width: 95px;
+        font-size: 0.82rem !important;
+    }
+</style>
+
+<!-- ==========================================
+     ГЛОБАЛЬНАЯ ВЕРХНЯЯ ПАНЕЛЬ (Заголовок + Инструменты)
+     ========================================== -->
+<div class="d-flex flex-wrap align-items-center gap-4 px-3 mt-4 mb-4">
+    
+    <!-- 1. Выпадающее меню (Большой заголовок) -->
+    <div class="dropdown app-main-title-dropdown">
+        <button class="btn dropdown-toggle d-flex align-items-center" type="button" id="mainAppDropdownBtn" data-bs-toggle="dropdown" aria-expanded="false">
+            <span id="mainAppDropdownTitle">Модернизация</span>
+        </button>
+        
+        <ul class="dropdown-menu shadow border-0 rounded-3 mt-2" aria-labelledby="mainAppDropdownBtn" role="tablist">
+            <li role="presentation">
+                <button class="dropdown-item py-2" id="app-tab-start" data-bs-toggle="tab" data-bs-target="#app-pane-start" type="button" role="tab" 
+                    onclick="document.getElementById('mainAppDropdownTitle').innerText='Стартовая'; document.getElementById('mdrTopActions').classList.replace('d-flex', 'd-none'); document.getElementById('startTopActions').classList.replace('d-none', 'd-flex'); renderStartDashboard();">
+                    Стартовая
+                </button>
+            </li>
+            <li role="presentation">
+                <button class="dropdown-item py-2 active" id="app-tab-modernization" data-bs-toggle="tab" data-bs-target="#app-pane-modernization" type="button" role="tab" 
+                    onclick="document.getElementById('mainAppDropdownTitle').innerText='Модернизация'; document.getElementById('mdrTopActions').classList.replace('d-none', 'd-flex'); document.getElementById('startTopActions').classList.replace('d-flex', 'd-none');">
+                    Модернизация
+                </button>
+            </li>
+        </ul>
+    </div>
+
+    <!-- 2. Блок инструментов для "Стартовой" -->
+    <div id="startTopActions" class="d-none flex-grow-1 flex-wrap align-items-center justify-content-end gap-2">
+        <button class="btn btn-light rounded-pill px-3 border d-flex align-items-center gap-2" onclick="loadMdrData()" title="Обновить данные дашборда">
+            <i class="bi bi-arrow-clockwise"></i>
+            <span>Обновить данные</span>
+        </button>
+    </div>
+
+    <!-- 3. Блок инструментов для "Модернизации" (Поиск, кнопки). Скрывается на других вкладках -->
+    <div id="mdrTopActions" class="d-flex flex-grow-1 flex-wrap align-items-center gap-3">
+        
+        <span class="badge bg-light text-dark border px-3 rounded-pill fs-6" id="mdrCountBadge">0</span>
+        
+        <div class="search-container flex-grow-1 mx-md-2 w-auto" style="max-width: 400px;">
+            <div class="search-border"></div>
+            <i class="bi bi-search search-icon"></i>
+            <input type="text" class="search-input" id="mdrSearchInput" placeholder="Поиск (Адрес, Старший)..." autocomplete="off">
+        </div>
+
+        <div class="d-flex align-items-center gap-2 ms-auto">
+            <button class="btn btn-outline-secondary rounded-pill px-3" onclick="openMdrUploadModal()"><i class="bi bi-cloud-upload me-1"></i>Обновить базу</button>
+            <button class="btn btn-light rounded-circle p-0 d-flex align-items-center justify-content-center border" style="width: 38px; height: 38px;" onclick="loadMdrData()" title="Синхронизировать"><i class="bi bi-arrow-clockwise fs-5"></i></button>
+            <button class="btn btn-primary rounded-pill px-4 ms-2" onclick="openMdrAddModal()"><i class="bi bi-plus-lg me-2"></i>Добавить в работу</button>
+        </div>
+
+    </div>
+</div>
+
+<!-- ==========================================
+     КОНТЕНТ ВКЛАДОК
+     ========================================== -->
+<div class="tab-content" id="mdrMainAppTabContent">
+    
+    <!-- 1. СТАРТОВАЯ ВКЛАДКА -->
+    <div class="tab-pane fade" id="app-pane-start" role="tabpanel">
+        <div class="px-3 pb-5 d-flex flex-column gap-4">
+            
+            <!-- РАЗДЕЛ 1: ГОРИЗОНТАЛЬНАЯ ВОРОНКА -->
+            <div class="start-section-card">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+                    <div>
+                        <h5 class="fw-bold text-dark mb-1"><i class="bi bi-funnel-fill text-primary me-2"></i>Воронка</h5>
+                        <div class="text-muted small">Нажмите на этап воронки, чтобы открыть список адресов для просмотра</div>
+                    </div>
+
+                    <!-- Фильтры воронки -->
+                    <div class="d-flex flex-wrap align-items-end gap-2 bg-light rounded-4 px-3 py-2 border">
+                        <div>
+                            <label class="form-label small fw-bold text-muted mb-1">Дата с</label>
+                            <input type="date" id="startFunnelDateFrom" class="form-control form-control-sm rounded-pill">
+                        </div>
+                        <div>
+                            <label class="form-label small fw-bold text-muted mb-1">Дата по</label>
+                            <input type="date" id="startFunnelDateTo" class="form-control form-control-sm rounded-pill">
+                        </div>
+                        <div style="min-width: 210px;">
+                            <label class="form-label small fw-bold text-muted mb-1">Ответственный СОРК</label>
+                            <select id="startFunnelSork" class="form-select form-select-sm rounded-pill">
+                                <option value="">Все СОРК</option>
+                            </select>
+                        </div>
+                        <div>
+                            <button type="button" class="btn btn-sm btn-white bg-white border rounded-pill px-3" onclick="resetStartFunnelFilters()">
+                                <i class="bi bi-x-circle me-1"></i>Сброс
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Горизонтальный контейнер этапов воронки -->
+                <div id="startFunnelContainer" class="start-funnel-horizontal-grid mt-2">
+                    <div class="text-center text-muted py-5" style="grid-column: 1 / -1;">
+                        <div class="spinner-border spinner-border-sm text-primary me-2"></div>Загрузка воронки...
+                    </div>
+                </div>
+            </div>
+
+            <!-- РАЗДЕЛ 2: ОБРАЩЕНИЯ ПО М2.0 (СРАЗУ ПОД ВОРОНКОЙ) -->
+            <div class="start-section-card">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                        <h5 class="fw-bold text-dark mb-1">
+                            <i class="bi bi-chat-left-dots-fill text-primary me-2"></i>Обращения по М2.0
+                            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill ms-2 fs-6" id="startM2LeadsTotalBadge">0</span>
+                        </h5>
+                        <div class="text-muted small">Обращения по модернизации за последние 30 дней по адресам с размещенным РИМ УВБ (Активность: Модернизация 2.0)</div>
+                    </div>
+                </div>
+
+                <!-- Список адресов с раскрывающимися обращениями -->
+                <div id="startM2LeadsContainer" class="d-flex flex-column gap-2">
+                    <div class="text-center text-muted py-5">
+                        <div class="spinner-border spinner-border-sm text-primary me-2"></div>Загрузка обращений...
+                    </div>
+                </div>
+            </div>
+
+            <!-- РАЗДЕЛ 3: РАСПРЕДЕЛЕНИЕ АДРЕСОВ (ПОСЛЕ ОБРАЩЕНИЙ) -->
+            <div class="start-section-card">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+                    <div>
+                        <h5 class="fw-bold text-dark mb-1">
+                            <i class="bi bi-person-lines-fill text-primary me-2"></i>Распределение адресов
+                            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill ms-2 fs-6" id="startRimAssignTotalBadge">0</span>
+                        </h5>
+                        <div class="text-muted small">Адреса из вкладки «Размещение РИМ УВБ» без назначенного ответственного менеджера</div>
+                    </div>
+
+                    <div class="d-flex align-items-center gap-2" style="min-width: 260px;">
+                        <input type="text" id="startRimAssignSearch" class="form-control form-control-sm rounded-pill px-3" placeholder="Фильтр по улице, дому или активности...">
+                    </div>
+                </div>
+
+                <div class="table-responsive border rounded-4">
+                    <table class="table table-hover table-bordered mb-0 rim-assign-table">
+                        <thead>
+                            <tr>
+                                <th>Улица и дом</th>
+                                <th>Отметка времени</th>
+                                <th class="text-center">Кол-во квартир в подъезде</th>
+                                <th>Активность</th>
+                                <th>Способ размещения</th>
+                                <th>Статус заявки</th>
+                                <th class="text-center">% дозвона от кол-ва кварт</th>
+                                <th>ФИО ответственного менеджера</th>
+                                <th>Дата звонка</th>
+                                <th>Дозвон до квартир (указать номер квартиры)</th>
+                                <th>Кол-во квартир с дозвоном (указать кол-во)</th>
+                                <th class="text-center">Действие</th>
+                            </tr>
+                        </thead>
+                        <tbody id="startRimAssignTableBody">
+                            <tr>
+                                <td colspan="12" class="text-center text-muted py-5">
+                                    <div class="spinner-border spinner-border-sm text-primary me-2"></div>Загрузка адресов для распределения...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- 2. МОДЕРНИЗАЦИЯ (Основной рабочий экран) -->
+    <div class="tab-pane fade show active" id="app-pane-modernization" role="tabpanel">
+        
+        <!-- Фильтры -->
+        <div class="filter-bar px-3">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-4 col-xl-2">
+                    <label class="form-label ms-1 text-muted small fw-bold">Сегмент</label>
+                    <select id="mdrFilterSegment" class="form-select rounded-pill"></select>
+                </div>
+                <div class="col-md-4 col-xl-2">
+                    <label class="form-label ms-1 text-muted small fw-bold">Дом. ЭРТХ. Подключен</label>
+                    <select id="mdrFilterErth" class="form-select rounded-pill"></select>
+                </div>
+                <div class="col-md-4 col-xl-2">
+                    <label class="form-label ms-1 text-muted small fw-bold">М2. Этап</label>
+                    <select id="mdrFilterStage" class="form-select rounded-pill"></select>
+                </div>
+                <div class="col-md-4 col-xl-2">
+                    <label class="form-label ms-1 text-muted small fw-bold">Ответственный СОРК</label>
+                    <select id="mdrFilterSork" class="form-select rounded-pill"></select>
+                </div>
+                <div class="col-md-5 col-xl-3">
+                    <label class="form-label ms-1 text-muted small fw-bold">Статус</label>
+                    <select id="mdrFilterStatus" class="form-select rounded-pill">
+                        <option value="В работе" selected>В работе</option>
+                        <option value="Прозвон">Прозвон</option>
+                        <option value="Назначена встреча со старшим">Назначена встреча со старшим</option>
+                        <option value="Выдача документов">Выдача документов</option>
+                        <option value="Голосование">Голосование</option>
+                        <option value="Монтаж">Монтаж</option>
+                        <option value="Пуско-наладочные работы">Пуско-наладочные работы</option>
+                        <option value="Модернизирован">Модернизирован</option>
+                        <option value="Брак">Брак</option>
+                        <option value="">Все статусы</option>
+                    </select>
+                </div>
+                <div class="col-md-3 col-xl-1">
+                    <button class="btn btn-light w-100 rounded-pill border" onclick="resetMdrFilters()">Сброс</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Контейнер для карточек -->
+        <div id="mdrCardsContainer" class="row g-4 px-3 mt-1 mb-5">
+            <div class="col-12 text-center text-muted py-5">
+                <div class="spinner-border text-primary"></div>
+                <div class="mt-2">Загрузка данных модернизации...</div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<!-- ======================= МОДАЛЬНЫЕ ОКНА ======================= -->
+
+<!-- Модальное окно просмотра адресов этапа воронки -->
+<div class="modal fade" id="startFunnelStageModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-bottom">
+                <div>
+                    <h5 class="modal-title fw-bold" id="startFunnelModalTitle">Этап воронки</h5>
+                    <div class="small text-muted" id="startFunnelModalSubtitle"></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light small text-muted">
+                            <tr>
+                                <th class="ps-4">Адрес</th>
+                                <th class="text-center">Квартир</th>
+                                <th>Ответственный СОРК</th>
+                                <th>Текущий статус</th>
+                                <th class="text-end pe-4">Действие</th>
+                            </tr>
+                        </thead>
+                        <tbody id="startFunnelModalTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Закрыть</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Модальное окно "Добавить в работу" -->
+<div class="modal fade" id="mdrSearchModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold">Добавить адрес в работу</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="position-relative mb-4">
+                    <i class="bi bi-search position-absolute top-50 translate-middle-y ms-3 text-muted"></i>
+                    <input type="text" id="mdrGlobalAddressSearch" class="form-control rounded-pill ps-5 py-2" placeholder="Начните вводить адрес для поиска...">
+                </div>
+                <div class="list-group list-group-flush border rounded-3 overflow-hidden" id="mdrGlobalAddressList">
+                    <div class="text-center text-muted p-4 small">Введите адрес для поиска</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Модальное окно "Загрузка Базы" -->
+<div class="modal fade" id="mdrUploadModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold">Обновление базы (Адресный список)</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted mb-4">Загрузите Excel (.xlsx) или CSV файл. Заголовки столбцов должны совпадать с текущими. Столбец "Подъезд. Старший" обновлен не будет. Новые записи будут добавлены в конец.</p>
+                <div class="upload-area mb-3" id="mdrDropZone" onclick="document.getElementById('mdrFileInput').click()">
+                    <input type="file" id="mdrFileInput" class="d-none" accept=".xlsx,.xls,.csv">
+                    <i class="bi bi-cloud-arrow-up upload-icon"></i>
+                    <h6 class="fw-bold mb-2">Нажмите или перетащите файл</h6>
+                    <p class="text-muted small mb-0" id="mdrFileNameDisplay">Поддерживаются .xlsx, .csv</p>
+                </div>
+                <div class="d-grid mt-3">
+                    <button class="btn btn-primary" id="btnMdrUploadRun" onclick="mdrUploadFile()" disabled>Обновить данные</button>
+                </div>
+                <div id="mdrUploadResultLog" class="alert alert-light border mt-3 d-none">
+                    <h6 class="alert-heading fw-bold small"><i class="bi bi-info-circle me-2"></i>Результат</h6>
+                    <p class="mb-0 small" id="mdrUploadResultText"></p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Главное модальное окно карточки "Модернизация" -->
+<div class="modal fade" id="mdrEditModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header">
+                <ul class="nav nav-pills flex-nowrap w-auto overflow-auto" id="mdrModalTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active rounded-pill px-3" id="mdr-tab-general" data-bs-toggle="tab" data-bs-target="#tab-mdr-general" type="button" role="tab">Общие</button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link rounded-pill px-3" id="mdr-tab-status-history" data-bs-toggle="tab" data-bs-target="#tab-mdr-status-history" type="button" role="tab">История статусов</button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link rounded-pill px-3" id="mdr-tab-stages" data-bs-toggle="tab" data-bs-target="#tab-mdr-stages" type="button" role="tab">Этапы М2.0</button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link rounded-pill px-3" id="mdr-tab-elder" data-bs-toggle="tab" data-bs-target="#tab-mdr-elder" type="button" role="tab">Старший</button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link rounded-pill px-3" id="mdr-tab-docs" data-bs-toggle="tab" data-bs-target="#tab-mdr-docs" type="button" role="tab">Документы</button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link rounded-pill px-3" id="mdr-tab-leads" data-bs-toggle="tab" data-bs-target="#tab-mdr-leads" type="button" role="tab">
+                            Обращения <span class="badge bg-danger rounded-pill ms-1 d-none" id="mdrLeadsBadge">0</span>
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link rounded-pill px-3" id="mdr-tab-rim" data-bs-toggle="tab" data-bs-target="#tab-mdr-rim" type="button" role="tab">
+                            РИМ <span class="badge bg-primary rounded-pill ms-1 d-none" id="mdrRimBadge">0</span>
+                        </button>
+                    </li>
+                </ul>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            
+            <div class="modal-body bg-light bg-opacity-25">
+                <div class="tab-content">
+                    <!-- 1. Общие -->
+                    <div class="tab-pane fade show active" id="tab-mdr-general" role="tabpanel">
+                        <div class="bg-white p-4 rounded-4 shadow-sm border border-light">
+                            <form id="mdrGeneralForm" class="row g-3">
+                                <input type="hidden" name="Подъезд. Код" id="mdrEditId">
+                                
+                                <div class="col-12"><label class="form-label">Подъезд. Адресная строка</label><input type="text" class="form-control fw-bold bg-light" name="Подъезд. Адресная строка" id="mdrEditAddressLine" readonly></div>
+                                
+                                <!-- ПОЛЯ СТАТУСА И ОТВЕТСТВЕННОГО СОРК -->
+                                <div class="col-md-4">
+                                    <label class="form-label fw-bold text-primary">Текущий статус</label>
+                                    <select class="form-select border-primary" name="Статус" id="mdrEditStatus">
+                                        <option value="В работе">В работе</option>
+                                        <option value="Прозвон">Прозвон</option>
+                                        <option value="Назначена встреча со старшим">Назначена встреча со старшим</option>
+                                        <option value="Выдача документов">Выдача документов</option>
+                                        <option value="Голосование">Голосование</option>
+                                        <option value="Монтаж">Монтаж</option>
+                                        <option value="Пуско-наладочные работы">Пуско-наладочные работы</option>
+                                        <option value="Модернизирован">Модернизирован</option>
+                                        <option value="Брак">Брак</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label fw-bold text-dark">Ответственный СОРК</label>
+                                    <input type="text" class="form-control" name="Ответственный СОРК" id="mdrEditSork" list="mdrSorkDatalist" placeholder="Выберите или введите ФИО...">
+                                    <datalist id="mdrSorkDatalist"></datalist>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Комментарий к текущему этапу</label>
+                                    <input type="text" class="form-control" name="Комментарий этапа" id="mdrEditStatusComment" placeholder="Детали изменения статуса...">
+                                </div>
+                                
+                                <div class="col-md-6"><label class="form-label">Подъезд. Квартир</label><input type="text" class="form-control" name="Подъезд. Квартир" placeholder="Пример: 1-36; 1А"></div>
+                                <div class="col-md-6"><label class="form-label">Подъезд. Нумерация</label><input type="text" class="form-control" name="Подъезд. Нумерация"></div>
+                                
+                                <div class="col-md-3"><label class="form-label">М2. Признак МДР</label><input type="text" class="form-control" name="М2. Признак МДР"></div>
+                                <div class="col-md-3"><label class="form-label">М2. Платформа</label><input type="text" class="form-control" name="М2. Платформа"></div>
+                                <div class="col-md-3"><label class="form-label">М2. Дата</label><input type="date" class="form-control" name="М2. Дата"></div>
+                                <div class="col-md-3"><label class="form-label">М2. Этап</label><input type="text" class="form-control" name="М2. Этап"></div>
+                                
+                                <div class="col-md-6"><label class="form-label">Подъезд. УК</label><input type="text" class="form-control" name="Подъезд. УК"></div>
+                                <div class="col-md-6"><label class="form-label">Подъезд. СОТО</label><input type="text" class="form-control" name="Подъезд. СОТО"></div>
+                                
+                                <div class="col-md-8"><label class="form-label">Подъезд. Оборудование</label><input type="text" class="form-control" name="Подъезд. Оборудование"></div>
+                                <div class="col-md-4"><label class="form-label">Дом. ЭРТХ. Подключен</label><input type="text" class="form-control" name="Дом. ЭРТХ. Подключен"></div>
+                                
+                                <div class="col-12"><label class="form-label">Подъезд. Комментарий</label><textarea class="form-control" name="Подъезд. Комментарий" rows="2"></textarea></div>
+                                
+                                <h6 class="col-12 mt-4 fw-bold border-bottom pb-2">Договор и Услуги</h6>
+                                <div class="col-md-4"><label class="form-label">Договор. Услуги</label><input type="text" class="form-control" name="Договор. Услуги"></div>
+                                <div class="col-md-4"><label class="form-label">Договор. Услуги. Тарифы</label><input type="text" class="form-control" name="Договор. Услуги. Тарифы"></div>
+                                <div class="col-md-4"><label class="form-label">Договор. Услуги. Вид оплаты</label><input type="text" class="form-control" name="Договор. Услуги. Вид оплаты"></div>
+                                
+                                <div class="col-md-4"><label class="form-label">М2. Тип</label><input type="text" class="form-control" name="М2. Тип"></div>
+                                <div class="col-md-4"><label class="form-label">Договор. Статус</label><input type="text" class="form-control" name="Договор. Статус"></div>
+                                <div class="col-md-4"><label class="form-label">Договор. Тип</label><input type="text" class="form-control" name="Договор. Тип"></div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Вкладка: История статусов -->
+                    <div class="tab-pane fade" id="tab-mdr-status-history" role="tabpanel">
+                        <div class="bg-white p-4 rounded-4 shadow-sm border border-light">
+                            <h6 class="fw-bold mb-3 text-dark">История статусов по подъезду</h6>
+                            <div class="table-responsive">
+                                <table class="table table-hover table-bordered mb-0">
+                                    <thead class="table-light text-nowrap">
+                                        <tr>
+                                            <th>Статус</th>
+                                            <th>Дата открытия этапа</th>
+                                            <th>Дата завершения этапа</th>
+                                            <th>Комментарий этапа</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="mdrStatusHistoryBody">
+                                        <tr><td colspan="4" class="text-center text-muted py-4">Нет записей в истории</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 2. Этапы М2.0 -->
+                    <div class="tab-pane fade" id="tab-mdr-stages" role="tabpanel">
+                        <div class="bg-white p-4 rounded-4 shadow-sm border border-light">
+                            
+                            <!-- Навигация подразделов этапов -->
+                            <ul class="nav nav-pills" id="mdrStagesTabs" role="tablist" style="display: flex !important; flex-direction: row !important; flex-wrap: wrap !important; width: 100% !important; border-bottom: 1px solid #dee2e6 !important; padding-bottom: 15px !important; gap: 8px !important; list-style: none !important; margin: 0 0 15px 0 !important;">
+                                <li class="nav-item" role="presentation" style="display: inline-block !important; width: auto !important; float: none !important; margin: 0 !important; padding: 0 !important;">
+                                    <button class="nav-link active animate-button" id="stage-subtab-1" data-bs-toggle="tab" data-bs-target="#stage-pane-1" type="button" role="tab" style="display: inline-block !important; width: auto !important; white-space: nowrap !important; font-size: 0.82rem !important; padding: 6px 14px !important; border-radius: 50px !important;">Продажа старшему и голосование</button>
+                                </li>
+                                <li class="nav-item" role="presentation" style="display: inline-block !important; width: auto !important; float: none !important; margin: 0 !important; padding: 0 !important;">
+                                    <button class="nav-link text-secondary animate-button" id="stage-subtab-2" data-bs-toggle="tab" data-bs-target="#stage-pane-2" type="button" role="tab" style="display: inline-block !important; width: auto !important; white-space: nowrap !important; font-size: 0.82rem !important; padding: 6px 14px !important; border-radius: 50px !important;">Монтаж и выдача ключей</button>
+                                </li>
+                                <li class="nav-item" role="presentation" style="display: inline-block !important; width: auto !important; float: none !important; margin: 0 !important; padding: 0 !important;">
+                                    <button class="nav-link text-secondary animate-button" id="stage-subtab-3" data-bs-toggle="tab" data-bs-target="#stage-pane-3" type="button" role="tab" style="display: inline-block !important; width: auto !important; white-space: nowrap !important; font-size: 0.82rem !important; padding: 6px 14px !important; border-radius: 50px !important;">Закрытие объекта</button>
+                                </li>
+                            </ul>
+                            
+                            <form id="mdrStagesForm" class="tab-content">
+                                <!-- Под-вкладка 1: Продажа старшему и голосование -->
+                                <div class="tab-pane fade show active" id="stage-pane-1" role="tabpanel">
+                                    <div class="row g-3">
+                                        <div class="col-md-6">
+                                            <label class="form-label">Дата выдачи документов старшему</label>
+                                            <input type="date" class="form-control" name="Дата выдачи документов старшему">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label">Способ передачи документов</label>
+                                            <select class="form-select" name="Способ передачи документов" id="mdrDocDeliveryMethod">
+                                                <option value="">Не выбрано</option>
+                                                <option value="Через ОТО">Через ОТО</option>
+                                                <option value="Лично">Лично</option>
+                                                <option value="Электронной почтой">Электронной почтой</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label">Примечание по голосованию</label>
+                                            <textarea class="form-control" name="Примечание по голосованию" rows="3" placeholder="Введите текст..."></textarea>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label">Дата сдачи документов</label>
+                                            <input type="date" class="form-control" name="Дата сдачи документов">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label">Результат голосования (За / Против / Воздержался)</label>
+                                            <div class="input-group">
+                                                <span class="input-group-text bg-light text-success fw-bold">За</span>
+                                                <input type="number" class="form-control" id="mdrVoteZa" placeholder="0">
+                                                <span class="input-group-text bg-light text-danger fw-bold">Против</span>
+                                                <input type="number" class="form-control" id="mdrVoteProtiv" placeholder="0">
+                                                <span class="input-group-text bg-light text-secondary fw-bold">Воздержался</span>
+                                                <input type="number" class="form-control" id="mdrVoteVozd" placeholder="0">
+                                                <input type="hidden" name="Результат голосования" id="mdrVoteResultRaw">
+                                            </div>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label">Доработка соседних подъездов</label>
+                                            <select class="form-select" name="Доработка соседних подъездов" id="mdrNeighboursAdjustment">
+                                                <option value="">Не выбрано</option>
+                                                <option value="Да">Да</option>
+                                                <option value="Не требуется">Не требуется</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label">Решение о монтаже</label>
+                                            <input type="date" class="form-control" name="Решение о монтаже">
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <!-- Под-вкладка 2: Монтаж и выдача ключей -->
+                                <div class="tab-pane fade" id="stage-pane-2" role="tabpanel">
+                                    <div class="d-flex flex-column gap-3">
+                                        
+                                        <!-- Раздел 1. Интернет -->
+                                        <div class="mdr-stage-section">
+                                            <div class="mdr-stage-section-title">
+                                                <i class="bi bi-router text-primary"></i>
+                                                <span>1. Интернет</span>
+                                            </div>
+                                            <div class="row g-3">
+                                                <div class="col-md-6">
+                                                    <label class="form-label">Дата подачи заявки на интернет</label>
+                                                    <input type="date" class="form-control" name="Дата подачи заявки на интернет" id="mdrInternetRequestDate">
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label class="form-label">Дата подключения интернета</label>
+                                                    <input type="date" class="form-control" name="Дата подключения интернета">
+                                                </div>
+                                            </div>
+
+                                            <!-- Блок отправки письма (виден, когда дата подачи заявки не заполнена) -->
+                                            <div id="mdrInternetEmailBlock" class="mt-3 p-3 bg-white border rounded-3 d-none">
+                                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                                    <div>
+                                                        <div class="fw-bold text-dark small"><i class="bi bi-envelope-paper me-1 text-primary"></i>Отправка заявки на точку доступа по почте</div>
+                                                        <div class="text-muted" style="font-size: 0.78rem;">Отправитель: <b>ЦИФРАЛ-СЕРВИС</b> &nbsp;|&nbsp; Тема: <b>Заявка. Цифрал Домофония.</b></div>
+                                                    </div>
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" id="btnSaveMdrEmailSettings" onclick="saveMdrInternetEmailSettingsUI()">
+                                                        <i class="bi bi-bookmark-check me-1"></i>Сохранить получателей
+                                                    </button>
+                                                </div>
+
+                                                <div class="row g-3">
+                                                    <div class="col-md-5">
+                                                        <label class="form-label small fw-bold">Получатель (1 email) <span class="text-danger">*</span></label>
+                                                        <input type="email" class="form-control form-control-sm" id="mdrInternetEmailTo" placeholder="example@domain.ru">
+                                                    </div>
+                                                    <div class="col-md-7">
+                                                        <div class="d-flex justify-content-between align-items-center mb-1">
+                                                            <label class="form-label small fw-bold mb-0">Копия (до 5 адресов)</label>
+                                                            <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none" id="btnAddMdrCcRow" onclick="addMdrInternetCcRow()">
+                                                                <i class="bi bi-plus-circle me-1"></i>Добавить копию
+                                                            </button>
+                                                        </div>
+                                                        <div id="mdrInternetEmailCcContainer" class="d-flex flex-column gap-2"></div>
+                                                    </div>
+                                                </div>
+
+                                                <!-- Предпросмотр таблицы письма -->
+                                                <div class="mt-3 p-2 bg-light rounded-3 border small">
+                                                    <div class="text-muted mb-2">
+                                                        <b>Текст письма:</b> Прошу оформить заявку на предоставление точки доступа для услуги Домофония.
+                                                    </div>
+                                                    <div class="table-responsive">
+                                                        <table class="table table-sm table-bordered bg-white mb-0">
+                                                            <thead class="table-light">
+                                                                <tr>
+                                                                    <th>Подъезд. Адресная строка</th>
+                                                                    <th>ID КД</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody>
+                                                                <tr>
+                                                                    <td id="mdrPreviewAddress">-</td>
+                                                                    <td id="mdrPreviewIdKd">-</td>
+                                                                </tr>
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+                                                </div>
+
+                                                <div class="d-flex justify-content-end mt-3">
+                                                    <button type="button" class="btn btn-primary rounded-pill px-4" id="btnSendMdrInternetEmail" onclick="sendMdrInternetEmailAction()">
+                                                        <i class="bi bi-send me-2"></i>Отправить заявку по почте
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Раздел 2. Монтаж -->
+                                        <div class="mdr-stage-section">
+                                            <div class="mdr-stage-section-title">
+                                                <i class="bi bi-tools text-primary"></i>
+                                                <span>2. Монтаж</span>
+                                            </div>
+                                            <div class="row g-3">
+                                                <div class="col-md-4">
+                                                    <label class="form-label">Дата монтажа</label>
+                                                    <input type="date" class="form-control" name="Дата монтажа ФАКТ">
+                                                </div>
+                                                <div class="col-md-4">
+                                                    <label class="form-label">ФИО СОМ</label>
+                                                    <input type="text" class="form-control" name="ФИО СОМ" placeholder="Введите ФИО СОМ">
+                                                </div>
+                                                <div class="col-md-4">
+                                                    <label class="form-label">Модель ВБ</label>
+                                                    <input type="text" class="form-control" name="Модель ВБ" placeholder="Укажите модель ВБ">
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label class="form-label">ID КД</label>
+                                                    <input type="text" class="form-control" name="ID КД" id="mdrEditIdKd" placeholder="Введите ID КД">
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label class="form-label">IP</label>
+                                                    <input type="text" class="form-control" name="IP" placeholder="Например: 192.168.1.1">
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Раздел 3. Выдача ключей -->
+                                        <div class="mdr-stage-section">
+                                            <div class="mdr-stage-section-title">
+                                                <i class="bi bi-key text-primary"></i>
+                                                <span>3. Выдача ключей</span>
+                                            </div>
+                                            <div class="row g-3">
+                                                <div class="col-md-4">
+                                                    <label class="form-label">Дата выдачи ключей старшему для раздачи</label>
+                                                    <input type="date" class="form-control" name="Дата выдачи ключей старшему для раздачи">
+                                                </div>
+                                                <div class="col-md-4">
+                                                    <label class="form-label">Кол-во бесплатных ключей передано старшему</label>
+                                                    <input type="number" class="form-control" name="Количество бесплатных ключей передано старшему">
+                                                </div>
+                                                <div class="col-md-4">
+                                                    <label class="form-label">Кол-во платных ключей передано старшему</label>
+                                                    <input type="number" class="form-control" name="Количество платных ключей передано старшему">
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                    </div>
+                                </div>
+                                
+                                <!-- Под-вкладка 3: Закрытие объекта -->
+                                <div class="tab-pane fade" id="stage-pane-3" role="tabpanel">
+                                    <div class="row g-3">
+                                        <div class="col-md-6">
+                                            <label class="form-label">Дата сдачи ключей и ДС</label>
+                                            <input type="date" class="form-control" name="Дата сдачи ключей и ДС">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label">Выдано ключей бесплатно</label>
+                                            <input type="number" class="form-control" name="Выдано ключей бесплатно">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label">Выдано ключей платно</label>
+                                            <input type="number" class="form-control" name="Выдано ключей платно">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label">Выручка за ключи (руб.)</label>
+                                            <div class="input-group">
+                                                <input type="number" step="0.01" class="form-control" name="Выручка за ключи" placeholder="0.00">
+                                                <span class="input-group-text">₽</span>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label">Сколько сдал ключей старший</label>
+                                            <input type="number" class="form-control" name="Сколько сдал ключей старший">
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label">Квартиры, которые не получили бесплатные ключи</label>
+                                            <input type="text" class="form-control" name="Квартиры, которые не получили бесплатные ключи" placeholder="Укажите номера через запятую...">
+                                        </div>
+                                    </div>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- 3. Старший -->
+                    <div class="tab-pane fade" id="tab-mdr-elder" role="tabpanel">
+                        <div class="bg-white p-4 rounded-4 shadow-sm border border-light">
+                            <form id="mdrElderForm" class="row g-3">
+                                <input type="hidden" name="Подъезд. Старший" id="mdrElderRawInput">
+                                
+                                <div class="col-12">
+                                    <div class="d-flex justify-content-between align-items-center mb-3">
+                                        <label class="form-label mb-0 fw-bold text-dark">Старшие по подъезду</label>
+                                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="addMdrElderRow()">
+                                            <i class="bi bi-plus-lg me-1"></i> Добавить
+                                        </button>
+                                    </div>
+                                    <div class="bg-light p-3 rounded-3 border" style="min-height: 80px;">
+                                        <!-- Заголовки колонок -->
+                                        <div class="row g-2 mb-2 px-1 text-muted small fw-bold">
+                                            <div class="col-2">Квартира</div>
+                                            <div class="col-5">ФИО</div>
+                                            <div class="col-4">Телефон</div>
+                                            <div class="col-1 text-end"></div>
+                                        </div>
+                                        <!-- Контейнер для строк со старшими -->
+                                        <div id="mdrEldersContainer" class="d-flex flex-column gap-2"></div>
+                                    </div>
+                                </div>
+                                <div class="col-12 mt-4">
+                                    <label class="form-label fw-bold">e-mail. Старший</label>
+                                    <input type="email" class="form-control" name="e-mail. Старший">
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- 4. Документы -->
+                    <div class="tab-pane fade" id="tab-mdr-docs" role="tabpanel">
+                        <div class="bg-white p-4 rounded-4 shadow-sm border border-light">
+                            <div class="d-flex justify-content-between align-items-center mb-4">
+                                <h6 class="fw-bold mb-0">Сформированные документы</h6>
+                                <span class="badge bg-light text-muted border"><i class="bi bi-info-circle me-1"></i>Все документы сохраняются в выделенную папку</span>
+                            </div>
+                            <div class="list-group" id="mdrDocsListContainer">
+                                <!-- Документы генерируются динамически через JS -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 5. Обращения -->
+                    <div class="tab-pane fade" id="tab-mdr-leads" role="tabpanel">
+                        <div class="bg-white p-4 rounded-4 shadow-sm border border-light">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <h6 class="fw-bold mb-0">Связанные обращения и продажи (Лиды и Архив)</h6>
+                                <div class="form-check form-switch m-0">
+                                    <input class="form-check-input" type="checkbox" id="mdrShowAllLeadsCheck">
+                                    <label class="form-check-label small text-muted pt-1" for="mdrShowAllLeadsCheck">Показывать все обращения</label>
+                                </div>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="table table-hover table-bordered mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th style="width: 80px;">Кв.</th>
+                                            <th>ФИО</th>
+                                            <th>Телефон</th>
+                                            <th>Дата обращения</th>
+                                            <th>Менеджер</th>
+                                            <th>Статус заявки</th>
+                                            <th>Существенная информация</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="mdrRelatedLeadsBody">
+                                        <!-- Сюда вставятся лиды -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 6. РИМ -->
+                    <div class="tab-pane fade" id="tab-mdr-rim" role="tabpanel">
+                        <div class="bg-white p-4 rounded-4 shadow-sm border border-light">
+                            <h6 class="fw-bold mb-4">Размещение РИМ УВБ</h6>
+                            <div class="table-responsive">
+                                <table class="table table-hover table-bordered mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Дата размещения</th>
+                                            <th>ФИО (Email)</th>
+                                            <th>Улица и дом</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="mdrRelatedRimBody">
+                                        <!-- Сюда вставится РИМ -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+            <div class="modal-footer border-0 justify-content-between">
+                <div>
+                    <!-- Кнопки управления статусом -->
+                    <button type="button" class="btn btn-outline-secondary px-3" onclick="changeMdrStatusAction('')">Сбросить (Вернуть)</button>
+                    <button type="button" class="btn btn-outline-danger px-3 ms-2" onclick="changeMdrStatusAction('Брак')">Брак</button>
+                    <button type="button" class="btn btn-outline-success px-3 ms-2" onclick="changeMdrStatusAction('Завершен')">Завершить</button>
+                </div>
+                <div>
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Закрыть</button>
+                    <button type="button" class="btn btn-primary px-4" id="btnSaveMdr" onclick="saveMdrData()">Сохранить изменения</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let globalMdrData = [];
+let globalMdrLeads = [];
+let globalMdrRim = [];
+let globalStartRimItems = [];      // Данные РИМ УВБ (Модернизация 2.0) для стартовой воронки
+let globalStartRimUnassigned = []; // Нераспределенные адреса из РИМ УВБ (где пустой ФИО ответственного менеджера)
+let globalStartM2Leads = [];       // Обращения по М2.0 за 30 дней по адресам РИМ
+let globalMdrInternetEmailSettings = { to: '', cc: [] };
+
+let mdrSearchModalInstance = null;
+let mdrEditModalInstance = null;
+let mdrUploadModalInstance = null;
+let startFunnelModalInstance = null;
+let mdrSelectedFile = null;
+
+let currentMdrAddressBase = ''; // Хранит адрес открытой карточки
+let isMdrRelatedLoading = false; // Флаг загрузки обращений и РИМ для текущей карточки
+let mdrCardRelatedRequestToken = 0; // Защита от перезаписи данными предыдущей карточки
+let lastCalculatedFunnelStages = []; // Кэш текущих этапов воронки для открытия списка адресов
+
+const MDR_MAX_INTERNET_CC = 5;
+
+// Строгий порядок этапов воронки на стартовой странице ("Прозвон" вместо "Обзвон")
+const START_FUNNEL_STAGES = [
+    { key: 'Размещено РИМ', label: 'Размещено РИМ', source: 'rim' },
+    { key: 'Прозвон', label: 'Прозвон', source: 'status' },
+    { key: 'Выдача документов', label: 'Выдача документов', source: 'status' },
+    { key: 'Голосование', label: 'Голосование', source: 'status' },
+    { key: 'Монтаж', label: 'Монтаж', source: 'status' },
+    { key: 'Модернизирован', label: 'Модернизирован', source: 'status' },
+    { key: 'Брак', label: 'Брак', source: 'status' }
+];
+
+// Список шаблонов документов
+const MDR_DOC_TYPES = [
+    'Протокол, реестр, ДС по М2.0',
+    'Акт выполненных работ и реестр б/к',
+    'Реестр для выдачи платных ключей (подрядчик)',
+    'Акт приема- передачи бесплатных ключей старшему',
+    'Акт приема-передачи ключей и ДС',
+    'Заявление на выдачу доп. ключей'
+];
+
+document.addEventListener('DOMContentLoaded', () => {
+    const searchModalEl = document.getElementById('mdrSearchModal');
+    if (searchModalEl) mdrSearchModalInstance = new bootstrap.Modal(searchModalEl);
+    
+    const editModalEl = document.getElementById('mdrEditModal');
+    if (editModalEl) mdrEditModalInstance = new bootstrap.Modal(editModalEl);
+
+    const uploadModalEl = document.getElementById('mdrUploadModal');
+    if (uploadModalEl) mdrUploadModalInstance = new bootstrap.Modal(uploadModalEl);
+
+    const funnelModalEl = document.getElementById('startFunnelStageModal');
+    if (funnelModalEl) startFunnelModalInstance = new bootstrap.Modal(funnelModalEl);
+    
+    ['mdrFilterSegment', 'mdrFilterErth', 'mdrFilterStage', 'mdrFilterSork', 'mdrFilterStatus', 'mdrSearchInput'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener(id === 'mdrSearchInput' ? 'input' : 'change', applyMdrFilters);
+    });
+
+    // Слушатели фильтров стартовой воронки
+    ['startFunnelDateFrom', 'startFunnelDateTo', 'startFunnelSork'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('change', renderStartFunnel);
+    });
+
+    // Слушатель поиска в блоке "Распределение адресов"
+    const rimAssignSearchEl = document.getElementById('startRimAssignSearch');
+    if (rimAssignSearchEl) {
+        rimAssignSearchEl.addEventListener('input', renderStartRimAssignment);
+    }
+
+    // Слушатели для блока заявки на интернет
+    const reqDateInput = document.getElementById('mdrInternetRequestDate');
+    if (reqDateInput) {
+        reqDateInput.addEventListener('input', updateMdrInternetRequestBlockVisibility);
+        reqDateInput.addEventListener('change', updateMdrInternetRequestBlockVisibility);
+    }
+    const idKdInput = document.getElementById('mdrEditIdKd');
+    if (idKdInput) {
+        idKdInput.addEventListener('input', updateMdrInternetEmailPreview);
+    }
+
+    // Слушатель чекбокса "Показывать все обращения"
+    const mdrShowAllCheck = document.getElementById('mdrShowAllLeadsCheck');
+    if(mdrShowAllCheck) {
+        mdrShowAllCheck.addEventListener('change', () => {
+            renderMdrLeadsTable();
+        });
+    }
+
+    // Оптимизированный поиск адресов на сервере
+    const searchEl = document.getElementById('mdrGlobalAddressSearch');
+    if(searchEl) {
+        let searchTimeout;
+        searchEl.addEventListener('input', function(e) {
+            const query = e.target.value.toLowerCase().trim();
+            const list = document.getElementById('mdrGlobalAddressList');
+            
+            if (query.length < 3) {
+                list.innerHTML = '<div class="text-center text-muted p-4 small">Введите минимум 3 символа</div>';
+                return;
+            }
+
+            list.innerHTML = '<div class="text-center text-muted p-4 small"><span class="spinner-border spinner-border-sm me-2"></span>Поиск...</div>';
+
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => {
+                google.script.run.withSuccessHandler(res => {
+                    if (res.success) {
+                        renderModalSearchResults(res.results, list);
+                    } else {
+                        list.innerHTML = `<div class="text-center text-danger p-4 small">Ошибка поиска: ${escapeHtml(res.error)}</div>`;
+                    }
+                }).searchMdrGlobalAddresses(query);
+            }, 300);
+        });
+    }
+
+    const dropZone = document.getElementById('mdrDropZone');
+    const fileInput = document.getElementById('mdrFileInput');
+    if(dropZone && fileInput) {
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+        dropZone.addEventListener('drop', (e) => { e.preventDefault(); dropZone.classList.remove('dragover'); mdrHandleFiles(e.dataTransfer.files); });
+        fileInput.addEventListener('change', (e) => mdrHandleFiles(e.target.files));
+    }
+
+    // Автоматическая загрузка данных модернизации при старте приложения
+    loadMdrData();
+});
+
+// Нормализация адреса: убираем "кв." и всё что после него
+function normalizeClientBaseAddress(rawAddr) {
+    if (!rawAddr) return '';
+    return String(rawAddr)
+        .split(/(?:,\s*|\s+)кв\.?(?:\s|$|\d)/i)[0]
+        .replace(/,\s*$/, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+}
+
+// Преобразование даты формата dd.MM.yyyy в yyyy-MM-dd для <input type="date">
+function formatRuDateToInputIso(val) {
+    if (!val) return '';
+    const str = String(val).trim();
+    if (!str) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    const ruMatch = str.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+    if (ruMatch) {
+        const d = ruMatch[1].padStart(2, '0');
+        const m = ruMatch[2].padStart(2, '0');
+        return `${ruMatch[3]}-${m}-${d}`;
+    }
+    return '';
+}
+
+// Парсинг даты формата dd.MM.yyyy или yyyy-MM-dd в объект Date (без времени)
+function parseClientDateOnly(val) {
+    if (!val) return null;
+    if (val instanceof Date && !isNaN(val.getTime())) {
+        return new Date(val.getFullYear(), val.getMonth(), val.getDate());
+    }
+    const str = String(val).trim();
+    if (!str) return null;
+
+    const ruMatch = str.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+    if (ruMatch) {
+        const d = new Date(parseInt(ruMatch[3], 10), parseInt(ruMatch[2], 10) - 1, parseInt(ruMatch[1], 10));
+        return isNaN(d.getTime()) ? null : d;
+    }
+    const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (isoMatch) {
+        const d = new Date(parseInt(isoMatch[1], 10), parseInt(isoMatch[2], 10) - 1, parseInt(isoMatch[3], 10));
+        return isNaN(d.getTime()) ? null : d;
+    }
+    return null;
+}
+
+// Парсинг полной даты со временем для точной сортировки обращений
+function parseClientDateTime(val) {
+    if (!val) return 0;
+    if (val instanceof Date && !isNaN(val.getTime())) return val.getTime();
+    const str = String(val).trim();
+    const ruMatch = str.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+    if (ruMatch) {
+        const d = new Date(
+            parseInt(ruMatch[3], 10),
+            parseInt(ruMatch[2], 10) - 1,
+            parseInt(ruMatch[1], 10),
+            ruMatch[4] ? parseInt(ruMatch[4], 10) : 0,
+            ruMatch[5] ? parseInt(ruMatch[5], 10) : 0,
+            ruMatch[6] ? parseInt(ruMatch[6], 10) : 0
+        );
+        return isNaN(d.getTime()) ? 0 : d.getTime();
+    }
+    const iso = Date.parse(str);
+    return isNaN(iso) ? 0 : iso;
+}
+
+// Определение релевантной даты записи для фильтрации воронки по датам
+function getRecordStageDate(record, targetStatus) {
+    const historyStr = record['История статусов'] || record['история статусов'] || '';
+    if (historyStr) {
+        try {
+            const history = JSON.parse(historyStr);
+            if (Array.isArray(history) && history.length > 0) {
+                for (let i = history.length - 1; i >= 0; i--) {
+                    if (String(history[i].status || '').trim() === targetStatus && history[i].started) {
+                        const d = parseClientDateOnly(history[i].started);
+                        if (d) return d;
+                    }
+                }
+                const lastStarted = history[history.length - 1].started;
+                const dLast = parseClientDateOnly(lastStarted);
+                if (dLast) return dLast;
+            }
+        } catch (e) {}
+    }
+    if (record['М2. Дата']) {
+        const dM2 = parseClientDateOnly(record['М2. Дата']);
+        if (dM2) return dM2;
+    }
+    return null;
+}
+
+// Подсчет квартир из значения столбца "Подъезд. Квартир"
+function getApartmentsNumericCount(val) {
+    if (val === null || val === undefined || val === '') return 0;
+    const str = String(val).trim();
+    if (!str) return 0;
+    if (/^\d+$/.test(str)) {
+        return parseInt(str, 10) || 0;
+    }
+    let count = 0;
+    str.split(';').forEach(part => {
+        const p = part.trim();
+        if (!p) return;
+        if (p.includes('-')) {
+            const range = p.split('-');
+            const start = parseInt(range[0].replace(/\D/g, ''), 10);
+            const end = parseInt(range[1].replace(/\D/g, ''), 10);
+            if (!isNaN(start) && !isNaN(end) && end >= start) {
+                count += (end - start + 1);
+            } else {
+                count += 1;
+            }
+        } else {
+            count += 1;
+        }
+    });
+    return count;
+}
+
+// ==========================================
+// ЛОГИКА СТАРТОВОЙ СТРАНИЦЫ (Горизонтальная Воронка + Обращения по М2.0 + Распределение адресов)
+// ==========================================
+
+function resetStartFunnelFilters() {
+    const fromEl = document.getElementById('startFunnelDateFrom');
+    const toEl = document.getElementById('startFunnelDateTo');
+    const sorkEl = document.getElementById('startFunnelSork');
+    if (fromEl) fromEl.value = '';
+    if (toEl) toEl.value = '';
+    if (sorkEl) sorkEl.value = '';
+    renderStartFunnel();
+}
+
+function renderStartDashboard() {
+    renderStartFunnel();
+    renderStartM2Leads();
+    renderStartRimAssignment();
+}
+
+function renderStartFunnel() {
+    const container = document.getElementById('startFunnelContainer');
+    if (!container) return;
+
+    const fromVal = document.getElementById('startFunnelDateFrom') ? document.getElementById('startFunnelDateFrom').value : '';
+    const toVal = document.getElementById('startFunnelDateTo') ? document.getElementById('startFunnelDateTo').value : '';
+    const sorkVal = document.getElementById('startFunnelSork') ? document.getElementById('startFunnelSork').value.trim() : '';
+
+    const dateFrom = fromVal ? parseClientDateOnly(fromVal) : null;
+    const dateTo = toVal ? parseClientDateOnly(toVal) : null;
+
+    const matchesDateFilter = (dateObj) => {
+        if (!dateFrom && !dateTo) return true;
+        if (!dateObj) return false;
+        if (dateFrom && dateObj < dateFrom) return false;
+        if (dateTo && dateObj > dateTo) return false;
+        return true;
+    };
+
+    // 1. Собираем данные по каждому этапу в строгом порядке
+    const stageResults = START_FUNNEL_STAGES.map(stage => {
+        let items = [];
+
+        if (stage.source === 'rim') {
+            // Данные берем из вкладки "Размещение РИМ УВБ" (только Активность = "Модернизация 2.0")
+            globalStartRimItems.forEach(rim => {
+                const rimDate = parseClientDateOnly(rim.date);
+                if (!matchesDateFilter(rimDate)) return;
+
+                const linked = Array.isArray(rim.linkedRecords) ? rim.linkedRecords : [];
+                if (sorkVal) {
+                    const hasMatchingSork = linked.some(rec => String(rec.sork || '').trim() === sorkVal);
+                    if (!hasMatchingSork) return;
+                }
+
+                const relevantLinked = sorkVal
+                    ? linked.filter(rec => String(rec.sork || '').trim() === sorkVal)
+                    : linked;
+
+                const aptSum = relevantLinked.reduce((acc, rec) => acc + getApartmentsNumericCount(rec.apartments), 0);
+                const firstLinked = relevantLinked[0] || linked[0] || null;
+                const allStatuses = Array.from(new Set(relevantLinked.map(r => r.status).filter(Boolean))).join(', ');
+
+                items.push({
+                    id: firstLinked ? firstLinked.id : '',
+                    address: rim.address || 'Без адреса',
+                    apartments: aptSum,
+                    sork: sorkVal || rim.sork || '-',
+                    status: allStatuses || 'Размещено РИМ',
+                    date: rim.date || ''
+                });
+            });
+        } else {
+            // Данные берем из вкладки "Адресный список" по столбцу "Статус"
+            globalMdrData.forEach(d => {
+                const status = String(d['Статус'] || '').trim();
+                if (status !== stage.key) return;
+
+                const dSork = String(d['Ответственный СОРК'] || '').trim();
+                if (sorkVal && dSork !== sorkVal) return;
+
+                const stageDate = getRecordStageDate(d, stage.key);
+                if (!matchesDateFilter(stageDate)) return;
+
+                items.push({
+                    id: d['Подъезд. Код'] || '',
+                    address: d['Подъезд. Адресная строка'] || 'Без адреса',
+                    apartments: getApartmentsNumericCount(d['Подъезд. Квартир']),
+                    sork: dSork || '-',
+                    status: status,
+                    date: d['М2. Дата'] || ''
+                });
+            });
+        }
+
+        const countEntrances = items.length;
+        const sumApartments = items.reduce((acc, item) => acc + (Number(item.apartments) || 0), 0);
+
+        return {
+            ...stage,
+            items: items,
+            count: countEntrances,
+            apartmentsSum: sumApartments
+        };
+    });
+
+    // 2. Базовое значение для расчета % берем от первого этапа ("Размещено РИМ")
+    const rimBaseCount = stageResults.length > 0 ? stageResults[0].count : 0;
+
+    stageResults.forEach((st, idx) => {
+        if (idx === 0) {
+            st.percent = rimBaseCount > 0 ? 100 : 0;
+        } else {
+            st.percent = rimBaseCount > 0 ? Math.round((st.count / rimBaseCount) * 1000) / 10 : 0;
+        }
+    });
+
+    lastCalculatedFunnelStages = stageResults;
+
+    // 3. Рендерим карточки воронки горизонтально
+    container.innerHTML = stageResults.map((st, idx) => {
+        const barWidth = rimBaseCount > 0 ? Math.min(100, Math.max(st.count > 0 ? 5 : 0, (st.count / rimBaseCount) * 100)) : 0;
+        const percentText = rimBaseCount > 0 ? `${st.percent}%` : '0%';
+
+        return `
+        <div class="funnel-stage-card" onclick="openStartFunnelStageModal(${idx})">
+            <div>
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="funnel-step-circle">${idx + 1}</span>
+                    <span class="badge bg-light text-primary border border-primary border-opacity-25 rounded-pill fw-bold" title="% от Размещено РИМ">${percentText}</span>
+                </div>
+                <div class="fw-bold text-dark small mb-3" style="line-height: 1.3; min-height: 2.6em;">${escapeHtml(st.label)}</div>
+            </div>
+
+            <div>
+                <div class="d-flex justify-content-between align-items-baseline mb-1">
+                    <span class="text-muted" style="font-size: 0.75rem;">Подъездов:</span>
+                    <span class="fw-bold text-dark fs-5">${st.count}</span>
+                </div>
+                <div class="d-flex justify-content-between align-items-baseline mb-2">
+                    <span class="text-muted" style="font-size: 0.75rem;">Квартир:</span>
+                    <span class="fw-semibold text-secondary small">${st.apartmentsSum}</span>
+                </div>
+                <div class="funnel-bar-track">
+                    <div class="funnel-bar-fill" style="width: ${barWidth}%;"></div>
+                </div>
+            </div>
+        </div>
+        `;
+    }).join('');
+}
+
+// Открытие модального окна с адресами выбранного этапа воронки
+function openStartFunnelStageModal(stageIndex) {
+    const stage = lastCalculatedFunnelStages[stageIndex];
+    if (!stage) return;
+
+    const titleEl = document.getElementById('startFunnelModalTitle');
+    const subtitleEl = document.getElementById('startFunnelModalSubtitle');
+    const tbody = document.getElementById('startFunnelModalTableBody');
+
+    if (titleEl) titleEl.textContent = `Этап воронки: ${stage.label}`;
+    if (subtitleEl) {
+        subtitleEl.textContent = `Подъездов: ${stage.count} | Сумма квартир: ${stage.apartmentsSum} | Доля от Размещено РИМ: ${stage.percent}%`;
+    }
+
+    if (tbody) {
+        if (!stage.items || stage.items.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">Нет адресов на данном этапе по выбранным фильтрам.</td></tr>';
+        } else {
+            tbody.innerHTML = stage.items.map(item => {
+                const hasCard = Boolean(item.id);
+                const actionHtml = hasCard
+                    ? `<button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="openCardFromStartFunnel('${escapeHtml(item.id)}')">
+                           <i class="bi bi-box-arrow-up-right me-1"></i>Открыть
+                       </button>`
+                    : `<span class="badge bg-light text-muted border">Нет в адресном списке</span>`;
+
+                return `
+                <tr>
+                    <td class="ps-4 fw-semibold text-dark">${escapeHtml(item.address)}</td>
+                    <td class="text-center">${escapeHtml(String(item.apartments || 0))}</td>
+                    <td class="text-muted small">${escapeHtml(item.sork || '-')}</td>
+                    <td><span class="badge bg-primary bg-opacity-10 text-primary border border-opacity-25">${escapeHtml(item.status || '-')}</span></td>
+                    <td class="text-end pe-4">${actionHtml}</td>
+                </tr>
+                `;
+            }).join('');
+        }
+    }
+
+    if (startFunnelModalInstance) {
+        startFunnelModalInstance.show();
+    }
+}
+
+function openCardFromStartFunnel(id) {
+    if (startFunnelModalInstance) {
+        startFunnelModalInstance.hide();
+    }
+    setTimeout(() => {
+        openMdrEditModal(id);
+    }, 200);
+}
+
+// Рендер раздела "Обращения по М2.0" сразу снизу после воронки
+function renderStartM2Leads() {
+    const container = document.getElementById('startM2LeadsContainer');
+    const totalBadge = document.getElementById('startM2LeadsTotalBadge');
+    if (!container) return;
+
+    const leads = Array.isArray(globalStartM2Leads) ? globalStartM2Leads : [];
+    if (totalBadge) totalBadge.textContent = leads.length;
+
+    if (leads.length === 0) {
+        container.innerHTML = `
+            <div class="text-center text-muted py-5 bg-light rounded-4 border">
+                <i class="bi bi-inbox fs-3 d-block mb-2"></i>
+                <div>За последние 30 дней обращений по М2.0 по адресам с размещенным РИМ не найдено.</div>
+            </div>
+        `;
+        return;
+    }
+
+    // Группируем обращения по очищенному адресу (без "кв." и хвоста)
+    const groupsMap = new Map();
+
+    leads.forEach(lead => {
+        const rawAddr = String(lead['Адрес'] || '').trim();
+        const displayBaseAddr = rawAddr.split(/(?:,\s*|\s+)кв\.?(?:\s|$|\d)/i)[0].replace(/,\s*$/, '').trim() || 'Без адреса';
+        const normKey = normalizeClientBaseAddress(rawAddr) || displayBaseAddr.toLowerCase();
+
+        if (!groupsMap.has(normKey)) {
+            groupsMap.set(normKey, {
+                key: normKey,
+                displayAddress: displayBaseAddr,
+                items: []
+            });
+        }
+        groupsMap.get(normKey).items.push(lead);
+    });
+
+    // Сортируем обращения внутри каждого адреса аналогично карточке (по дате обращения от свежих к старым)
+    const groups = Array.from(groupsMap.values()).map(group => {
+        group.items.sort((a, b) => {
+            const da = parseClientDateTime(a['Дата обращения'] || a['Дата заявки'] || a['Отметка времени']);
+            const db = parseClientDateTime(b['Дата обращения'] || b['Дата заявки'] || b['Отметка времени']);
+            return db - da;
+        });
+        const latestTs = group.items.length > 0
+            ? parseClientDateTime(group.items[0]['Дата обращения'] || group.items[0]['Дата заявки'] || group.items[0]['Отметка времени'])
+            : 0;
+        return { ...group, latestTs };
+    });
+
+    // Сортируем список адресов: сначала те, где были самые свежие обращения
+    groups.sort((a, b) => b.latestTs - a.latestTs);
+
+    container.innerHTML = groups.map((group, idx) => {
+        const collapseId = `startM2LeadGroup_${idx}`;
+        const rowsHtml = group.items.map(l => {
+            const rawAddr = String(l['Адрес'] || '');
+            const aptMatch = rawAddr.split(/(?:,\s*|\s+)кв\.?\s*/i);
+            const aptNum = aptMatch.length > 1 ? aptMatch[1].trim() : '-';
+            const dateVal = l['Дата обращения'] || l['Дата заявки'] || l['Отметка времени'] || '-';
+            const infoVal = l['Укажите существенную информацию, которая поможет в дальнейшем конструктивно общаться с клиентом'] || '';
+
+            return `
+            <tr>
+                <td class="text-center fw-bold text-primary">${escapeHtml(aptNum)}</td>
+                <td class="fw-semibold">${escapeHtml(l['ФИО'] || 'Без имени')}</td>
+                <td class="text-nowrap">${escapeHtml(l['Телефон'] || '-')}</td>
+                <td class="text-nowrap small">${escapeHtml(dateVal)}</td>
+                <td class="small">${escapeHtml(l['ФИО ответственного менеджера'] || '-')}</td>
+                <td><span class="badge bg-light text-dark border">${escapeHtml(l['Статус заявки'] || '-')}</span></td>
+                <td class="small text-muted">${escapeHtml(infoVal)}</td>
+            </tr>
+            `;
+        }).join('');
+
+        return `
+        <div class="m2-lead-group-card">
+            <div class="m2-lead-group-header" onclick="toggleStartM2LeadGroup('${collapseId}', this)">
+                <div class="d-flex align-items-center gap-3">
+                    <i class="bi bi-geo-alt-fill text-primary fs-5 flex-shrink-0"></i>
+                    <span class="m2-lead-address-text">${escapeHtml(group.displayAddress)}</span>
+                </div>
+                <div class="d-flex align-items-center gap-3 flex-shrink-0">
+                    <span class="badge bg-primary rounded-pill px-3 py-1">${group.items.length}</span>
+                    <i class="bi bi-chevron-down text-muted m2-lead-chevron"></i>
+                </div>
+            </div>
+            <div id="${collapseId}" class="d-none border-top p-3 bg-white">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover table-bordered mb-0 align-middle">
+                        <thead class="table-light small">
+                            <tr>
+                                <th class="text-center" style="width: 65px;">Кв.</th>
+                                <th>ФИО</th>
+                                <th>Телефон</th>
+                                <th>Дата обращения</th>
+                                <th>Менеджер</th>
+                                <th>Статус заявки</th>
+                                <th>Существенная информация</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${rowsHtml}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        `;
+    }).join('');
+}
+
+function toggleStartM2LeadGroup(collapseId, headerEl) {
+    const bodyEl = document.getElementById(collapseId);
+    if (!bodyEl) return;
+    const isHidden = bodyEl.classList.contains('d-none');
+    bodyEl.classList.toggle('d-none', !isHidden);
+
+    const icon = headerEl ? headerEl.querySelector('.m2-lead-chevron') : null;
+    if (icon) {
+        icon.classList.toggle('rotated', isHidden);
+    }
+}
+
+// ==========================================
+// РАЗДЕЛ 3: РАСПРЕДЕЛЕНИЕ АДРЕСОВ (Размещение РИМ УВБ)
+// ==========================================
+
+function renderStartRimAssignment() {
+    const tbody = document.getElementById('startRimAssignTableBody');
+    const totalBadge = document.getElementById('startRimAssignTotalBadge');
+    if (!tbody) return;
+
+    const searchInput = document.getElementById('startRimAssignSearch');
+    const query = searchInput ? searchInput.value.toLowerCase().trim() : '';
+
+    // Показываем только записи, у которых не заполнено "ФИО ответственного менеджера"
+    const unassignedAll = (Array.isArray(globalStartRimUnassigned) ? globalStartRimUnassigned : [])
+        .filter(item => !String(item.manager || '').trim());
+
+    if (totalBadge) totalBadge.textContent = unassignedAll.length;
+
+    const filtered = unassignedAll.filter(item => {
+        if (!query) return true;
+        const street = String(item.streetHouse || '').toLowerCase();
+        const act = String(item.activity || '').toLowerCase();
+        const method = String(item.placementMethod || '').toLowerCase();
+        const status = String(item.requestStatus || '').toLowerCase();
+        return street.includes(query) || act.includes(query) || method.includes(query) || status.includes(query);
+    });
+
+    if (filtered.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="12" class="text-center text-muted py-5">
+                    <i class="bi bi-check2-circle fs-3 d-block mb-2 text-success"></i>
+                    <div>${unassignedAll.length === 0 ? 'Все адреса из вкладки «Размещение РИМ УВБ» уже распределены между менеджерами.' : 'По заданному фильтру адресов не найдено.'}</div>
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = filtered.map((item, idx) => {
+        const callDateIso = formatRuDateToInputIso(item.callDate);
+        const safeKey = escapeHtml(item.uniqueKey);
+
+        return `
+        <tr data-rim-key="${safeKey}"
+            data-street-house="${escapeHtml(item.streetHouse)}"
+            data-activity="${escapeHtml(item.activity)}"
+            data-timestamp="${escapeHtml(item.timestamp)}">
+            <td class="fw-semibold text-dark" style="min-width: 230px;">${escapeHtml(item.streetHouse || '-')}</td>
+            <td class="text-nowrap small text-muted">${escapeHtml(item.timestamp || item.dateShort || '-')}</td>
+            <td class="text-center fw-semibold">${escapeHtml(String(item.apartmentsCount !== '' ? item.apartmentsCount : '-'))}</td>
+            <td class="text-nowrap"><span class="badge bg-light text-dark border">${escapeHtml(item.activity || '-')}</span></td>
+            <td class="small">${escapeHtml(item.placementMethod || '-')}</td>
+            <td class="small">${escapeHtml(item.requestStatus || '-')}</td>
+            <td class="text-center fw-bold text-primary rim-pct-cell">${escapeHtml(item.callPercent || '-')}</td>
+            <td>
+                <input type="text" class="form-control form-control-sm rim-assign-input rim-field-manager"
+                       value="${escapeHtml(item.manager || '')}"
+                       placeholder="Введите ФИО менеджера...">
+            </td>
+            <td>
+                <input type="date" class="form-control form-control-sm rim-assign-input-date rim-field-call-date"
+                       value="${escapeHtml(callDateIso)}">
+            </td>
+            <td>
+                <input type="text" class="form-control form-control-sm rim-assign-input rim-field-reached-apts"
+                       value="${escapeHtml(item.reachedApartments || '')}"
+                       placeholder="№ кв. через запятую">
+            </td>
+            <td>
+                <input type="number" min="0" class="form-control form-control-sm rim-assign-input-num rim-field-reached-count"
+                       value="${escapeHtml(String(item.reachedCount !== '' ? item.reachedCount : ''))}"
+                       placeholder="0">
+            </td>
+            <td class="text-center text-nowrap">
+                <button type="button" class="btn btn-sm btn-primary rounded-pill px-3" onclick="saveStartRimAssignmentRow(this)">
+                    <i class="bi bi-check-lg me-1"></i>Сохранить
+                </button>
+            </td>
+        </tr>
+        `;
+    }).join('');
+}
+
+function saveStartRimAssignmentRow(btnEl) {
+    const tr = btnEl ? btnEl.closest('tr') : null;
+    if (!tr) return;
+
+    const uniqueKey = tr.getAttribute('data-rim-key') || '';
+    const streetHouse = tr.getAttribute('data-street-house') || '';
+    const activity = tr.getAttribute('data-activity') || '';
+    const timestamp = tr.getAttribute('data-timestamp') || '';
+
+    const managerVal = tr.querySelector('.rim-field-manager').value.trim();
+    const callDateRaw = tr.querySelector('.rim-field-call-date').value.trim();
+    const reachedAptsVal = tr.querySelector('.rim-field-reached-apts').value.trim();
+    const reachedCountVal = tr.querySelector('.rim-field-reached-count').value.trim();
+
+    let callDateFormatted = callDateRaw;
+    if (callDateRaw && /^\d{4}-\d{2}-\d{2}$/.test(callDateRaw)) {
+        const p = callDateRaw.split('-');
+        callDateFormatted = `${p[2]}.${p[1]}.${p[0]}`;
+    }
+
+    const origHtml = btnEl.innerHTML;
+    btnEl.disabled = true;
+    btnEl.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+
+    const payload = {
+        streetHouse: streetHouse,
+        activity: activity,
+        timestamp: timestamp,
+        manager: managerVal,
+        callDate: callDateFormatted,
+        reachedApartments: reachedAptsVal,
+        reachedCount: reachedCountVal
+    };
+
+    google.script.run.withSuccessHandler(res => {
+        btnEl.disabled = false;
+        btnEl.innerHTML = origHtml;
+
+        if (res && res.success) {
+            showToast('Данные по адресу сохранены!', 'success');
+
+            const idx = globalStartRimUnassigned.findIndex(x => x.uniqueKey === uniqueKey);
+            if (idx !== -1) {
+                if (res.record) {
+                    globalStartRimUnassigned[idx] = {
+                        ...globalStartRimUnassigned[idx],
+                        ...res.record
+                    };
+                } else {
+                    globalStartRimUnassigned[idx].manager = managerVal;
+                    globalStartRimUnassigned[idx].callDate = callDateFormatted;
+                    globalStartRimUnassigned[idx].reachedApartments = reachedAptsVal;
+                    globalStartRimUnassigned[idx].reachedCount = reachedCountVal;
+                }
+            }
+
+            // Перерисовываем таблицу: если указан ФИО ответственного менеджера, строка автоматически скроется
+            renderStartRimAssignment();
+        } else {
+            showToast('Ошибка сохранения: ' + (res && res.error ? res.error : 'Неизвестная ошибка'), 'danger');
+        }
+    }).withFailureHandler(err => {
+        btnEl.disabled = false;
+        btnEl.innerHTML = origHtml;
+        showToast('Системная ошибка: ' + (err && err.message ? err.message : 'Ошибка связи'), 'danger');
+    }).saveMdrRimRecord(payload);
+}
+
+// ==========================================
+// ОСТАЛЬНАЯ ЛОГИКА МОДУЛЯ "МОДЕРНИЗАЦИЯ"
+// ==========================================
+
+// Рендер результатов динамического поиска в модальном окне
+function renderModalSearchResults(results, container) {
+    container.innerHTML = '';
+    if (results.length === 0) {
+        container.innerHTML = '<div class="text-center text-muted p-4 small">Адреса не найдены</div>';
+        return;
+    }
+
+    results.forEach(m => {
+        const status = String(m['Статус'] || '').trim();
+        const badge = status !== '' ? `<span class="badge bg-success float-end">${escapeHtml(status)}</span>` : '';
+        
+        // Кнопка добавляется только в случае, если статус пустой!
+        const actionBtn = (status === '') ? 
+            `<button class="btn btn-sm btn-outline-success float-end" onclick="addToWorkMdr('${escapeHtml(m['Подъезд. Код'])}')"><i class="bi bi-plus-lg me-1"></i>В работу</button>` : '';
+
+        container.innerHTML += `
+            <div class="list-group-item p-3 bg-white border-bottom">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <div class="fw-bold text-dark">${escapeHtml(m['Подъезд. Адресная строка'] || 'Без адреса')}</div>
+                        <small class="text-muted">ID: ${escapeHtml(m['Подъезд. Код'])} | Старший: ${escapeHtml(m['Подъезд. Старший'] || 'Нет данных')}</small>
+                    </div>
+                    <div>
+                        ${badge}
+                        ${actionBtn}
+                    </div>
+                </div>
+            </div>
+        `;
+    });
+}
+
+function loadMdrData() {
+    const container = document.getElementById('mdrCardsContainer');
+    container.innerHTML = '<div class="col-12 text-center text-muted py-5"><div class="spinner-border text-primary"></div><div class="mt-2">Синхронизация базы...</div></div>';
+    
+    google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+            globalMdrData = Array.isArray(res.addresses) ? res.addresses : [];
+            globalStartRimItems = Array.isArray(res.rim) ? res.rim : [];
+            globalStartRimUnassigned = Array.isArray(res.rimUnassigned) ? res.rimUnassigned : [];
+            globalStartM2Leads = Array.isArray(res.leads) ? res.leads : [];
+            globalMdrLeads = [];
+            globalMdrRim = [];
+            if (res.internetEmailSettings) {
+                globalMdrInternetEmailSettings = res.internetEmailSettings;
+            }
+            
+            populateMdrFilters(res.filters);
+            applyMdrFilters();
+            renderStartDashboard();
+        } else {
+            showToast('Ошибка загрузки Модернизации: ' + res.error, 'danger');
+            container.innerHTML = `<div class="col-12 text-center text-danger py-5">Ошибка: ${escapeHtml(res.error)}</div>`;
+        }
+    }).withFailureHandler(err => {
+        const msg = err && err.message ? err.message : 'Системная ошибка';
+        showToast('Ошибка загрузки Модернизации: ' + msg, 'danger');
+        container.innerHTML = `<div class="col-12 text-center text-danger py-5">Ошибка: ${escapeHtml(msg)}</div>`;
+    }).getMdrInitData();
+}
+
+function populateMdrFilters(filters) {
+    const setOptions = (id, arr, defaultLabel = 'Все') => {
+        const el = document.getElementById(id);
+        if(!el) return;
+        if(id === 'mdrFilterStatus') return; 
+        const safeArr = Array.isArray(arr) ? arr : [];
+        el.innerHTML = `<option value="">${escapeHtml(defaultLabel)}</option>` + safeArr.map(item => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join('');
+    };
+    setOptions('mdrFilterSegment', filters.segment);
+    setOptions('mdrFilterErth', filters.erth);
+    setOptions('mdrFilterStage', filters.stage);
+    setOptions('mdrFilterSork', filters.sork);
+    setOptions('startFunnelSork', filters.sork, 'Все СОРК');
+
+    // Заполняем подсказки для поля "Ответственный СОРК" в карточке
+    const sorkDatalist = document.getElementById('mdrSorkDatalist');
+    if (sorkDatalist) {
+        const safeSork = Array.isArray(filters.sork) ? filters.sork : [];
+        sorkDatalist.innerHTML = safeSork.map(item => `<option value="${escapeHtml(item)}"></option>`).join('');
+    }
+}
+
+function resetMdrFilters() {
+    document.getElementById('mdrFilterSegment').value = '';
+    document.getElementById('mdrFilterErth').value = '';
+    document.getElementById('mdrFilterStage').value = '';
+    document.getElementById('mdrFilterSork').value = '';
+    document.getElementById('mdrFilterStatus').value = 'В работе';
+    document.getElementById('mdrSearchInput').value = '';
+    applyMdrFilters();
+}
+
+function applyMdrFilters() {
+    const seg = document.getElementById('mdrFilterSegment').value;
+    const erth = document.getElementById('mdrFilterErth').value;
+    const stage = document.getElementById('mdrFilterStage').value;
+    const sork = document.getElementById('mdrFilterSork').value;
+    const status = document.getElementById('mdrFilterStatus').value;
+    const search = document.getElementById('mdrSearchInput').value.toLowerCase().trim();
+
+    let filtered = globalMdrData.filter(d => {
+        if (seg && String(d['Сегмент'] || '').trim() !== seg) return false;
+        if (erth && String(d['Дом. ЭРТХ. Подключен'] || '').trim() !== erth) return false;
+        if (stage && String(d['М2. Этап'] || '').trim() !== stage) return false;
+        if (sork && String(d['Ответственный СОРК'] || '').trim() !== sork) return false;
+        
+        const dStatus = String(d['Статус'] || '').trim();
+        if (status && dStatus !== status) {
+            return false;
+        }
+
+        if (search) {
+            const addr = String(d['Подъезд. Адресная строка'] || '').toLowerCase();
+            const elder = String(d['Подъезд. Старший'] || '').toLowerCase();
+            const dSork = String(d['Ответственный СОРК'] || '').toLowerCase();
+            if (!addr.includes(search) && !elder.includes(search) && !dSork.includes(search)) return false;
+        }
+        return true;
+    });
+
+    renderMdrCards(filtered);
+}
+
+function renderMdrCards(data) {
+    const container = document.getElementById('mdrCardsContainer');
+    document.getElementById('mdrCountBadge').innerText = data.length;
+    container.innerHTML = '';
+
+    if (data.length === 0) {
+        container.innerHTML = '<div class="col-12 text-center text-muted mt-5 py-5 glass-panel">Карточек не найдено. Нажмите "Добавить в работу", чтобы найти и прикрепить адрес.</div>';
+        return;
+    }
+
+    data.forEach(d => {
+        const col = document.createElement('div');
+        col.className = 'col-md-6 col-xl-3';
+
+        const addr = d['Подъезд. Адресная строка'] || 'Без адреса';
+        const apts = d['Подъезд. Квартир'] || '-';
+        const num = d['Подъезд. Нумерация'] || '-';
+        const uk = d['Подъезд. УК'] || '-';
+        const equip = d['Подъезд. Оборудование'] || 'Нет';
+        const sork = String(d['Ответственный СОРК'] || '').trim();
+        const currentStatus = d['Статус'] || '';
+        const comment = d['Подъезд. Комментарий'] || '';
+        const id = d['Подъезд. Код'];
+        
+        // Кнопка добавляется исключительно если статус пустой
+        const isStatusEmpty = (String(currentStatus).trim() === '');
+        const actionBtn = isStatusEmpty ? `<button class="btn btn-sm btn-outline-success w-100 mt-3 fw-bold border-2" onclick="event.stopPropagation(); addToWorkMdr('${escapeHtml(id)}')"><i class="bi bi-plus-lg me-1"></i>Взять в работу</button>` : '';
+
+        col.innerHTML = `
+        <div class="deal-card-new cursor-pointer h-100 d-flex flex-column" data-id="${escapeHtml(id)}" onclick="openMdrEditModal(this.getAttribute('data-id'))">
+            <div class="deal-status-strip ${isStatusEmpty ? 'bg-secondary' : 'bg-primary'}"></div>
+            <div class="d-flex justify-content-between align-items-start mb-3">
+                <span class="badge ${isStatusEmpty ? 'bg-secondary' : 'bg-primary'} bg-opacity-10 ${isStatusEmpty ? 'text-secondary' : 'text-primary'} border border-opacity-25 text-truncate" style="max-width: 140px;">${escapeHtml(currentStatus || 'Не в работе')}</span>
+                <span class="badge bg-light text-secondary border">Кв: ${escapeHtml(apts)}</span>
+            </div>
+            
+            <div class="flex-grow-1">
+                <h6 class="fw-bold text-dark mb-2" style="line-height: 1.4;">${escapeHtml(addr)}</h6>
+                <div class="text-muted small mb-1"><i class="bi bi-list-ol me-1"></i> Нумерация: ${escapeHtml(num)}</div>
+                <div class="text-muted small mb-1"><i class="bi bi-building me-1"></i> УК: ${escapeHtml(uk)}</div>
+                <div class="text-muted small mb-1"><i class="bi bi-hdd-network me-1"></i> Оборудование: ${escapeHtml(equip)}</div>
+                ${sork ? `<div class="text-muted small mb-2"><i class="bi bi-person-badge me-1"></i> СОРК: ${escapeHtml(sork)}</div>` : ''}
+                
+                ${comment ? `<div class="mt-2 p-2 bg-light rounded-3 small text-secondary fst-italic text-truncate">"${escapeHtml(comment)}"</div>` : ''}
+            </div>
+            ${actionBtn}
+        </div>`;
+        container.appendChild(col);
+    });
+}
+
+function openMdrAddModal() {
+    document.getElementById('mdrGlobalAddressSearch').value = '';
+    document.getElementById('mdrGlobalAddressList').innerHTML = '<div class="text-center text-muted p-4 small">Введите адрес для поиска</div>';
+    if(mdrSearchModalInstance) mdrSearchModalInstance.show();
+}
+
+// Оптимизированный метод добавления адреса в работу
+function addToWorkMdr(id) {
+    if (!confirm('Взять этот адрес в работу?')) return;
+    
+    showToast('Добавляем в работу...', 'info');
+    google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+            if(mdrSearchModalInstance) mdrSearchModalInstance.hide();
+            showToast('Адрес добавлен в работу!', 'success');
+            
+            // Быстрое локальное добавление новой карточки в массив данных
+            google.script.run.withSuccessHandler(singleRes => {
+                if (singleRes.success) {
+                    const idx = globalMdrData.findIndex(d => String(d['Подъезд. Код']).trim() === String(id).trim());
+                    if (idx !== -1) {
+                        globalMdrData[idx] = singleRes.record;
+                    } else {
+                        globalMdrData.push(singleRes.record);
+                    }
+                    applyMdrFilters();
+                    renderStartFunnel();
+                }
+            }).getSingleMdrRecord(id);
+        } else {
+            showToast(res.error, 'danger');
+        }
+    }).updateMdrStatus(id, 'В работе');
+}
+
+// === ЛОГИКА ОТПРАВКИ ПИСЬМА ЗАЯВКИ НА ИНТЕРНЕТ ===
+function isValidMdrClientEmail(email) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim());
+}
+
+function updateMdrInternetRequestBlockVisibility() {
+    const dateInput = document.getElementById('mdrInternetRequestDate');
+    const block = document.getElementById('mdrInternetEmailBlock');
+    if (!dateInput || !block) return;
+
+    const hasDate = String(dateInput.value || '').trim() !== '';
+    if (hasDate) {
+        block.classList.add('d-none');
+    } else {
+        block.classList.remove('d-none');
+        updateMdrInternetEmailPreview();
+    }
+}
+
+function updateMdrInternetEmailPreview() {
+    const addrEl = document.getElementById('mdrPreviewAddress');
+    const idKdEl = document.getElementById('mdrPreviewIdKd');
+    const addrInput = document.getElementById('mdrEditAddressLine');
+    const idKdInput = document.getElementById('mdrEditIdKd');
+
+    if (addrEl) addrEl.textContent = (addrInput && addrInput.value.trim()) ? addrInput.value.trim() : '-';
+    if (idKdEl) idKdEl.textContent = (idKdInput && idKdInput.value.trim()) ? idKdInput.value.trim() : '-';
+}
+
+function renderMdrInternetEmailInputs(settings) {
+    const toInput = document.getElementById('mdrInternetEmailTo');
+    const ccContainer = document.getElementById('mdrInternetEmailCcContainer');
+    if (!toInput || !ccContainer) return;
+
+    const safeSettings = settings || { to: '', cc: [] };
+    toInput.value = safeSettings.to || '';
+
+    ccContainer.innerHTML = '';
+    const ccList = Array.isArray(safeSettings.cc) ? safeSettings.cc : [];
+    if (ccList.length === 0) {
+        addMdrInternetCcRow('');
+    } else {
+        ccList.slice(0, MDR_MAX_INTERNET_CC).forEach(email => addMdrInternetCcRow(email));
+    }
+    updateMdrCcAddButtonState();
+}
+
+function addMdrInternetCcRow(value = '') {
+    const container = document.getElementById('mdrInternetEmailCcContainer');
+    if (!container) return;
+
+    const currentRows = container.querySelectorAll('.mdr-cc-row').length;
+    if (currentRows >= MDR_MAX_INTERNET_CC) {
+        showToast(`В копию можно добавить не более ${MDR_MAX_INTERNET_CC} адресов`, 'warning');
+        return;
+    }
+
+    const row = document.createElement('div');
+    row.className = 'input-group input-group-sm mdr-cc-row';
+    row.innerHTML = `
+        <input type="email" class="form-control mdr-cc-email-input" placeholder="copy@domain.ru" value="${escapeHtml(value)}">
+        <button type="button" class="btn btn-outline-danger" title="Удалить" onclick="removeMdrInternetCcRow(this)">
+            <i class="bi bi-x-lg"></i>
+        </button>
+    `;
+    container.appendChild(row);
+    updateMdrCcAddButtonState();
+}
+
+function removeMdrInternetCcRow(btn) {
+    const row = btn.closest('.mdr-cc-row');
+    if (row) row.remove();
+    updateMdrCcAddButtonState();
+}
+
+function updateMdrCcAddButtonState() {
+    const container = document.getElementById('mdrInternetEmailCcContainer');
+    const addBtn = document.getElementById('btnAddMdrCcRow');
+    if (!container || !addBtn) return;
+
+    const count = container.querySelectorAll('.mdr-cc-row').length;
+    addBtn.disabled = count >= MDR_MAX_INTERNET_CC;
+}
+
+function collectAndValidateMdrEmailRecipients() {
+    const toInput = document.getElementById('mdrInternetEmailTo');
+    const toEmail = toInput ? toInput.value.trim() : '';
+
+    if (!toEmail || !isValidMdrClientEmail(toEmail)) {
+        throw new Error('Укажите ровно 1 корректный email-адрес в поле "Получатель".');
+    }
+
+    const ccInputs = document.querySelectorAll('#mdrInternetEmailCcContainer .mdr-cc-email-input');
+    const seen = new Set([toEmail.toLowerCase()]);
+    const ccList = [];
+
+    ccInputs.forEach(inp => {
+        const val = inp.value.trim();
+        if (!val) return;
+        if (!isValidMdrClientEmail(val)) {
+            throw new Error(`Некорректный email-адрес в копии: ${val}`);
+        }
+        const lower = val.toLowerCase();
+        if (!seen.has(lower)) {
+            seen.add(lower);
+            ccList.push(val);
+        }
+    });
+
+    if (ccList.length > MDR_MAX_INTERNET_CC) {
+        throw new Error(`В копии может быть не более ${MDR_MAX_INTERNET_CC} адресов.`);
+    }
+
+    return { to: toEmail, cc: ccList };
+}
+
+function saveMdrInternetEmailSettingsUI() {
+    let recipients;
+    try {
+        recipients = collectAndValidateMdrEmailRecipients();
+    } catch (e) {
+        showToast(e.message, 'warning');
+        return;
+    }
+
+    const btn = document.getElementById('btnSaveMdrEmailSettings');
+    const origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Сохранение...';
+
+    google.script.run.withSuccessHandler(res => {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+        if (res.success) {
+            globalMdrInternetEmailSettings = res.settings;
+            renderMdrInternetEmailInputs(res.settings);
+            showToast('Получатели сохранены в таблице!', 'success');
+        } else {
+            showToast('Ошибка сохранения получателей: ' + res.error, 'danger');
+        }
+    }).withFailureHandler(err => {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+        showToast('Ошибка: ' + err.message, 'danger');
+    }).saveMdrInternetEmailSettings(recipients.to, recipients.cc);
+}
+
+function sendMdrInternetEmailAction() {
+    const id = document.getElementById('mdrEditId').value;
+    if (!id) return;
+
+    let recipients;
+    try {
+        recipients = collectAndValidateMdrEmailRecipients();
+    } catch (e) {
+        showToast(e.message, 'warning');
+        return;
+    }
+
+    const idKdInput = document.getElementById('mdrEditIdKd');
+    const idKdVal = idKdInput ? idKdInput.value.trim() : '';
+
+    const ccSummary = recipients.cc.length > 0 ? `\nКопия: ${recipients.cc.join(', ')}` : '';
+    if (!confirm(`Отправить заявку на подключение интернета?\nКому: ${recipients.to}${ccSummary}`)) {
+        return;
+    }
+
+    const btn = document.getElementById('btnSendMdrInternetEmail');
+    const origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Отправка...';
+
+    google.script.run.withSuccessHandler(res => {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+
+        if (res.success) {
+            if (res.recipients) {
+                globalMdrInternetEmailSettings = res.recipients;
+            }
+            if (res.record) {
+                const idx = globalMdrData.findIndex(d => String(d['Подъезд. Код']).trim() === String(id).trim());
+                if (idx !== -1) {
+                    globalMdrData[idx] = res.record;
+                }
+            }
+
+            // Проставляем дату подачи заявки на интернет в форме и скрываем блок отправки
+            const reqDateInput = document.getElementById('mdrInternetRequestDate');
+            if (reqDateInput && res.requestDate) {
+                let formattedDate = String(res.requestDate).trim();
+                if (formattedDate.includes('.')) {
+                    const p = formattedDate.split('.');
+                    if (p.length === 3) formattedDate = `${p[2]}-${p[1]}-${p[0]}`;
+                }
+                reqDateInput.value = formattedDate;
+            }
+            updateMdrInternetRequestBlockVisibility();
+            showToast('Заявка успешно отправлена по почте!', 'success');
+        } else {
+            showToast('Ошибка отправки письма: ' + res.error, 'danger');
+        }
+    }).withFailureHandler(err => {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+        showToast('Системная ошибка: ' + err.message, 'danger');
+    }).sendMdrInternetRequestEmail(id, recipients.to, recipients.cc, idKdVal);
+}
+
+// Улучшенный регулярный разбор старших из строки любой структуры
+function parseMdrElders(str) {
+    let elders = [];
+    if (!str) return elders;
+    
+    let regex = /\[кв\./gi;
+    let matches = [];
+    let match;
+    while ((match = regex.exec(str)) !== null) {
+        matches.push(match.index);
+    }
+    
+    let segments = [];
+    if (matches.length === 0) {
+        segments.push(str);
+    } else {
+        if (matches[0] > 0) {
+            segments.push(str.substring(0, matches[0]));
+        }
+        for (let i = 0; i < matches.length; i++) {
+            let start = matches[i];
+            let end = (i + 1 < matches.length) ? matches[i+1] : str.length;
+            segments.push(str.substring(start, end));
+        }
+    }
+    
+    segments.forEach(seg => {
+        seg = seg.trim();
+        seg = seg.replace(/;+$/, '').trim();
+        if (!seg) return;
+        
+        let apt = "";
+        let name = "";
+        let phone = "";
+        
+        let aptMatch = seg.match(/^\[кв\.\s*([^\]]+)\]/i);
+        if (aptMatch) {
+            apt = aptMatch[1].trim();
+            seg = seg.replace(/^\[кв\.\s*([^\]]+)\]/i, '').trim();
+        }
+        
+        let phoneMatch = seg.match(/;\s*(?:м\.)?тел\.?\s*:?\s*(.*)$/i);
+        if (phoneMatch) {
+            phone = phoneMatch[1].trim();
+            let idx = seg.indexOf(phoneMatch[0]);
+            if (idx !== -1) {
+                seg = seg.substring(0, idx).trim();
+            }
+        } else {
+            let phoneMatchNoSemi = seg.match(/(?:м\.)?тел\.?\s*:?\s*([\d\s\-+()]+)$/i);
+            if (phoneMatchNoSemi) {
+                phone = phoneMatchNoSemi[1].trim();
+                let idx = seg.indexOf(phoneMatchNoSemi[0]);
+                if (idx !== -1) {
+                    seg = seg.substring(0, idx).trim();
+                }
+            }
+        }
+        
+        name = seg.replace(/;$/, '').trim();
+        if (apt || name || phone) {
+            elders.push({ apt, name, phone });
+        }
+    });
+    
+    return elders;
+}
+
+function addMdrElderRow(apt = '', name = '', phone = '') {
+    const container = document.getElementById('mdrEldersContainer');
+    const row = document.createElement('div');
+    row.className = 'row g-2 mdr-elder-row align-items-center mb-2 bg-white p-2 rounded-3 border';
+    
+    row.innerHTML = `
+        <div class="col-2">
+            <input type="text" class="form-control form-control-sm elder-apt" placeholder="Кв." value="${escapeHtml(apt)}">
+        </div>
+        <div class="col-5">
+            <input type="text" class="form-control form-control-sm elder-name" placeholder="ФИО" value="${escapeHtml(name)}">
+        </div>
+        <div class="col-4">
+            <input type="text" class="form-control form-control-sm elder-phone" placeholder="Телефон" value="${escapeHtml(phone)}">
+        </div>
+        <div class="col-1 text-end">
+            <button type="button" class="btn btn-sm btn-outline-danger rounded-circle p-1" onclick="this.closest('.mdr-elder-row').remove()" style="width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;">
+                <i class="bi bi-trash"></i>
+            </button>
+        </div>
+    `;
+    container.appendChild(row);
+}
+
+function renderMdrDocsList(recordId) {
+    const record = globalMdrData.find(d => String(d['Подъезд. Код']).trim() === String(recordId).trim());
+    if (!record) return;
+
+    const container = document.getElementById('mdrDocsListContainer');
+    container.innerHTML = '';
+
+    MDR_DOC_TYPES.forEach(docType => {
+        const docColName = 'Док: ' + docType;
+        const docUrl = record[docColName] || '';
+        
+        const item = document.createElement('div');
+        item.className = 'list-group-item d-flex justify-content-between align-items-center py-3';
+        
+        let buttonsHtml = '';
+        if (docUrl) {
+            buttonsHtml = `
+                <a href="${escapeHtml(docUrl)}" target="_blank" class="btn btn-sm btn-outline-primary rounded-pill px-3 me-2"><i class="bi bi-box-arrow-up-right me-1"></i>Открыть</a>
+                <button class="btn btn-sm btn-outline-secondary rounded-pill px-3 me-2" id="btn-regen-${docType.replace(/\W/g, '')}" onclick="mdrGenerateDoc('${escapeHtml(recordId)}', '${escapeHtml(docType)}')"><i class="bi bi-arrow-clockwise me-1"></i>Обновить</button>
+                <button class="btn btn-sm btn-outline-danger rounded-pill px-3" id="btn-del-${docType.replace(/\W/g, '')}" onclick="mdrDeleteDoc('${escapeHtml(recordId)}', '${escapeHtml(docType)}')"><i class="bi bi-trash"></i></button>
+            `;
+        } else {
+            buttonsHtml = `
+                <button class="btn btn-sm btn-primary rounded-pill px-4" id="btn-gen-${docType.replace(/\W/g, '')}" onclick="mdrGenerateDoc('${escapeHtml(recordId)}', '${escapeHtml(docType)}')"><i class="bi bi-file-earmark-plus me-1"></i>Сформировать</button>
+            `;
+        }
+
+        item.innerHTML = `
+            <div>
+                <div class="fw-bold text-dark">${escapeHtml(docType)}</div>
+                <small class="${docUrl ? 'text-success' : 'text-muted'}"><i class="bi ${docUrl ? 'bi-check-circle-fill' : 'bi-dash-circle'} me-1"></i>${docUrl ? 'Документ сформирован' : 'Не сформирован'}</small>
+            </div>
+            <div class="d-flex align-items-center">
+                ${buttonsHtml}
+            </div>
+        `;
+        container.appendChild(item);
+    });
+}
+
+function mdrGenerateDoc(recordId, docType) {
+    const btnGenId = docType.replace(/\W/g, '');
+    const btn = document.getElementById('btn-gen-' + btnGenId) || document.getElementById('btn-regen-' + btnGenId);
+    const origHtml = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+    btn.disabled = true;
+
+    showToast('Формируем документ...', 'info');
+
+    google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+            showToast('Документ успешно сформирован!', 'success');
+            const record = globalMdrData.find(d => String(d['Подъезд. Код']).trim() === String(recordId).trim());
+            if (record) record['Док: ' + docType] = res.url;
+            renderMdrDocsList(recordId); 
+            saveMdrData(null, false);
+        } else {
+            showToast(res.error, 'danger');
+            btn.innerHTML = origHtml;
+            btn.disabled = false;
+        }
+    }).generateMdrDocument(recordId, docType);
+}
+
+function mdrDeleteDoc(recordId, docType) {
+    if (!confirm('Вы уверены, что хотите удалить этот документ?')) return;
+    
+    const btnId = docType.replace(/\W/g, '');
+    const btn = document.getElementById('btn-del-' + btnId);
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+    btn.disabled = true;
+
+    google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+            showToast('Документ удален', 'success');
+            const record = globalMdrData.find(d => String(d['Подъезд. Код']).trim() === String(recordId).trim());
+            if (record) record['Док: ' + docType] = '';
+            renderMdrDocsList(recordId);
+        } else {
+            showToast(res.error, 'danger');
+            renderMdrDocsList(recordId); 
+        }
+    }).deleteMdrDocument(recordId, docType);
+}
+
+function renderMdrLeadsTable() {
+    const badge = document.getElementById('mdrLeadsBadge');
+    const leadsBody = document.getElementById('mdrRelatedLeadsBody');
+    if (!badge || !leadsBody) return;
+
+    if (isMdrRelatedLoading) {
+        badge.classList.add('d-none');
+        leadsBody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Загрузка обращений...</td></tr>';
+        return;
+    }
+
+    const showAll = document.getElementById('mdrShowAllLeadsCheck').checked;
+    
+    const relatedLeads = globalMdrLeads.filter(lead => {
+        const leadAddrRaw = lead['Адрес'] || '';
+        const leadAddrBase = normalizeClientBaseAddress(leadAddrRaw);
+        
+        if (leadAddrBase !== currentMdrAddressBase) return false; 
+        if (!showAll && !lead.isMdrLead) return false; 
+        
+        return true;
+    });
+    
+    if (relatedLeads.length > 0) {
+        badge.innerText = relatedLeads.length;
+        badge.classList.remove('d-none');
+        leadsBody.innerHTML = relatedLeads.map(l => {
+            const rawAddr = l['Адрес'] || '';
+            const parts = rawAddr.split(/(?:,\s*|\s+)кв\.?\s*/i);
+            const aptNum = parts.length > 1 ? parts[1].trim() : '-';
+            
+            const badgeMdr = l.isMdrLead ? `<span class="badge bg-warning text-dark ms-2 fw-normal">Модернизация</span>` : '';
+            const badgeSale = l.isSaleRecord ? `<span class="badge bg-success text-white ms-2 fw-normal">Продажа</span>` : '';
+            
+            const dateVal = l['Дата обращения'] || l['Дата заявки'] || l['Отметка времени'] || '-';
+            
+            return `
+            <tr>
+                <td class="text-center fw-bold text-primary">${escapeHtml(aptNum)}</td>
+                <td class="fw-bold">${escapeHtml(l['ФИО'] || 'Без имени')} ${badgeMdr} ${badgeSale}</td>
+                <td>${escapeHtml(l['Телефон'] || '-')}</td>
+                <td>${escapeHtml(dateVal)}</td>
+                <td>${escapeHtml(l['ФИО ответственного менеджера'] || '-')}</td>
+                <td>${escapeHtml(l['Статус заявки'] || '-')}</td>
+                <td class="small text-muted">${escapeHtml(l['Укажите существенную информацию, которая поможет в дальнейшем конструктивно общаться с клиентом'] || '')}</td>
+            </tr>
+            `;
+        }).join('');
+    } else {
+        badge.classList.add('d-none');
+        leadsBody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4">Связанных обращений по данному адресу не найдено.</td></tr>';
+    }
+}
+
+function renderMdrRimTable() {
+    const rimBadge = document.getElementById('mdrRimBadge');
+    const rimBody = document.getElementById('mdrRelatedRimBody');
+    if (!rimBadge || !rimBody) return;
+
+    if (isMdrRelatedLoading) {
+        rimBadge.classList.add('d-none');
+        rimBody.innerHTML = '<tr><td colspan="3" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Загрузка данных РИМ...</td></tr>';
+        return;
+    }
+
+    const relatedRim = globalMdrRim.filter(rim => {
+        const rAddr = normalizeClientBaseAddress(rim.address);
+        return rAddr === currentMdrAddressBase;
+    });
+
+    if (relatedRim.length > 0) {
+        rimBadge.innerText = relatedRim.length;
+        rimBadge.classList.remove('d-none');
+        rimBody.innerHTML = relatedRim.map(r => `
+            <tr>
+                <td>${escapeHtml(r.date || '-')}</td>
+                <td>${escapeHtml(r.email || '-')}</td>
+                <td>${escapeHtml(r.address || '-')}</td>
+            </tr>
+        `).join('');
+    } else {
+        rimBadge.classList.add('d-none');
+        rimBody.innerHTML = '<tr><td colspan="3" class="text-center text-muted py-4">Размещений РИМ не найдено.</td></tr>';
+    }
+}
+
+// Подгрузка данных по Обращениям и РИМ при открытии конкретной карточки
+function loadMdrCardRelatedData(id, addressLine) {
+    const requestToken = ++mdrCardRelatedRequestToken;
+    isMdrRelatedLoading = true;
+    globalMdrLeads = [];
+    globalMdrRim = [];
+
+    renderMdrLeadsTable();
+    renderMdrRimTable();
+
+    google.script.run.withSuccessHandler(res => {
+        if (requestToken !== mdrCardRelatedRequestToken) return;
+        isMdrRelatedLoading = false;
+
+        if (res && res.success) {
+            globalMdrLeads = Array.isArray(res.leads) ? res.leads : [];
+            globalMdrRim = Array.isArray(res.rim) ? res.rim : [];
+            renderMdrLeadsTable();
+            renderMdrRimTable();
+        } else {
+            const rawErr = (res && res.error) ? res.error : 'Не удалось загрузить данные';
+            const leadsBody = document.getElementById('mdrRelatedLeadsBody');
+            const rimBody = document.getElementById('mdrRelatedRimBody');
+            if (leadsBody) leadsBody.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-4">Ошибка загрузки: ${escapeHtml(rawErr)}</td></tr>`;
+            if (rimBody) rimBody.innerHTML = `<tr><td colspan="3" class="text-center text-danger py-4">Ошибка загрузки: ${escapeHtml(rawErr)}</td></tr>`;
+            showToast('Ошибка загрузки обращений и РИМ: ' + rawErr, 'danger');
+        }
+    }).withFailureHandler(err => {
+        if (requestToken !== mdrCardRelatedRequestToken) return;
+        isMdrRelatedLoading = false;
+
+        const rawErr = (err && err.message) ? err.message : 'Системная ошибка';
+        const leadsBody = document.getElementById('mdrRelatedLeadsBody');
+        const rimBody = document.getElementById('mdrRelatedRimBody');
+        if (leadsBody) leadsBody.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-4">Ошибка загрузки: ${escapeHtml(rawErr)}</td></tr>`;
+        if (rimBody) rimBody.innerHTML = `<tr><td colspan="3" class="text-center text-danger py-4">Ошибка загрузки: ${escapeHtml(rawErr)}</td></tr>`;
+        showToast('Ошибка загрузки обращений и РИМ: ' + rawErr, 'danger');
+    }).getMdrCardRelatedData(id, addressLine);
+}
+
+function openMdrEditModal(id) {
+    try {
+        if (!id || id === 'undefined') throw new Error("Системный ID отсутствует");
+
+        const record = globalMdrData.find(d => String(d['Подъезд. Код']).trim() === String(id).trim());
+        if (!record) throw new Error("Карточка не найдена в базе данных (ID: " + id + ")");
+
+        const generalTabBtn = document.getElementById('mdr-tab-general');
+        if (generalTabBtn) {
+            const tab = bootstrap.Tab.getOrCreateInstance(generalTabBtn);
+            tab.show();
+        }
+
+        const subtabBtn1 = document.getElementById('stage-subtab-1');
+        if(subtabBtn1) {
+            const sTab = bootstrap.Tab.getOrCreateInstance(subtabBtn1);
+            sTab.show();
+        }
+        
+        const commentInput = document.getElementById('mdrEditStatusComment');
+        if (commentInput) commentInput.value = '';
+
+        ['mdrGeneralForm', 'mdrElderForm', 'mdrStagesForm'].forEach(formId => {
+            const form = document.getElementById(formId);
+            if (form) {
+                form.querySelectorAll('[name]').forEach(inp => {
+                    const key = inp.name;
+                    if (key === 'Подъезд. Старший' && inp.type === 'hidden') return;
+                    if (key === 'Комментарий этапа') return; 
+                    
+                    let val = record[key] !== undefined ? record[key] : '';
+                    // Совместимость для полей ключей (Количество... / Кол-во...)
+                    if (val === '' && key === 'Количество бесплатных ключей передано старшему' && record['Кол-во бесплатных ключей передано старшему'] !== undefined) {
+                        val = record['Кол-во бесплатных ключей передано старшему'];
+                    }
+                    if (val === '' && key === 'Количество платных ключей передано старшему' && record['Кол-во платных ключей передано старшему'] !== undefined) {
+                        val = record['Кол-во платных ключей передано старшему'];
+                    }
+
+                    if (inp.type === 'date') {
+                        if (val && String(val).includes('.')) {
+                            const p = String(val).split('.');
+                            if (p.length === 3) val = `${p[2]}-${p[1]}-${p[0]}`;
+                        }
+                    }
+
+                    if (key === 'Способ передачи документов') {
+                        const selectEl = inp;
+                        const optionValues = Array.from(selectEl.options).map(opt => opt.value);
+                        if (val && !optionValues.includes(val)) {
+                            const newOpt = document.createElement('option');
+                            newOpt.value = val;
+                            newOpt.textContent = val;
+                            selectEl.appendChild(newOpt);
+                        }
+                    }
+
+                    if (key === 'Доработка соседних подъездов') {
+                        const selectEl = inp;
+                        const optionValues = Array.from(selectEl.options).map(opt => opt.value);
+                        if (val && !optionValues.includes(val)) {
+                            const newOpt = document.createElement('option');
+                            newOpt.value = val;
+                            newOpt.textContent = val;
+                            selectEl.appendChild(newOpt);
+                        }
+                    }
+
+                    if (key === 'Результат голосования') {
+                        const strVal = String(val);
+                        const matchZa = strVal.match(/за\s*[:\-]?\s*(\d+)/i);
+                        const matchProtiv = strVal.match(/против\s*[:\-]?\s*(\d+)/i);
+                        const matchVozd = strVal.match(/воздержался\s*[:\-]?\s*(\d+)/i) || strVal.match(/воздерж\s*[:\-]?\s*(\d+)/i);
+                        
+                        document.getElementById('mdrVoteZa').value = matchZa ? matchZa[1] : '';
+                        document.getElementById('mdrVoteProtiv').value = matchProtiv ? matchProtiv[1] : '';
+                        document.getElementById('mdrVoteVozd').value = matchVozd ? matchVozd[1] : '';
+                    }
+
+                    inp.value = val;
+                });
+            }
+        });
+
+        // Инициализация секции заявки на интернет по почте
+        renderMdrInternetEmailInputs(globalMdrInternetEmailSettings);
+        updateMdrInternetRequestBlockVisibility();
+        updateMdrInternetEmailPreview();
+
+        const elderContainer = document.getElementById('mdrEldersContainer');
+        elderContainer.innerHTML = '';
+        const rawElders = record['Подъезд. Старший'] || '';
+        const parsedElders = parseMdrElders(rawElders);
+        if (parsedElders.length === 0) {
+            addMdrElderRow('', '', ''); 
+        } else {
+            parsedElders.forEach(e => addMdrElderRow(e.apt, e.name, e.phone));
+        }
+
+        renderMdrDocsList(id);
+
+        const mdrAddressRaw = record['Подъезд. Адресная строка'] || '';
+        currentMdrAddressBase = normalizeClientBaseAddress(mdrAddressRaw);
+        
+        const chk = document.getElementById('mdrShowAllLeadsCheck');
+        if(chk) chk.checked = false;
+
+        // Запускаем ленивую загрузку Обращений и РИМ конкретно для открытой карточки
+        loadMdrCardRelatedData(id, mdrAddressRaw);
+
+        const historyBody = document.getElementById('mdrStatusHistoryBody');
+        if (historyBody) {
+            let historyStr = record['История статусов'] || record['история статусов'] || '';
+            let historyArr = [];
+            try {
+                if (historyStr) historyArr = JSON.parse(historyStr);
+            } catch(e) {
+                historyArr = [];
+            }
+            if (!Array.isArray(historyArr)) historyArr = [];
+
+            if (historyArr.length === 0) {
+                historyBody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">История переходов по этапам пуста.</td></tr>';
+            } else {
+                historyBody.innerHTML = historyArr.map(h => `
+                    <tr>
+                        <td><span class="badge bg-light text-dark border">${escapeHtml(h.status || '')}</span></td>
+                        <td class="text-success">${escapeHtml(h.started || '-')}</td>
+                        <td class="text-secondary">${escapeHtml(h.ended || 'Активен')}</td>
+                        <td>${escapeHtml(h.comment || '-')}</td>
+                    </tr>
+                `).reverse().join('');
+            }
+        }
+
+        if(mdrEditModalInstance) {
+            mdrEditModalInstance.show();
+        } else {
+            mdrEditModalInstance = new bootstrap.Modal(document.getElementById('mdrEditModal'));
+            mdrEditModalInstance.show();
+        }
+        
+    } catch(err) {
+        showToast(err.message, 'danger');
+    }
+}
+
+function changeMdrStatusAction(status) {
+    const id = document.getElementById('mdrEditId').value;
+    if(!id) return;
+    saveMdrData(status); 
+}
+
+// Оптимизированное локальное сохранение одной карточки
+function saveMdrData(forceStatus = null, closeModal = true) {
+    const id = document.getElementById('mdrEditId').value;
+    if (!id) return;
+
+    const btn = document.getElementById('btnSaveMdr');
+    const origText = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Сохраняем...';
+
+    let eldersString = [];
+    document.querySelectorAll('.mdr-elder-row').forEach(row => {
+        let apt = row.querySelector('.elder-apt').value.trim();
+        let name = row.querySelector('.elder-name').value.trim();
+        let phone = row.querySelector('.elder-phone').value.trim();
+        
+        if(apt || name || phone) {
+            let str = "";
+            if (apt) str += `[кв. ${apt}] `;
+            str += name;
+            if (phone) str += `; м.тел.: ${phone}`;
+            eldersString.push(str.trim());
+        }
+    });
+    document.getElementById('mdrElderRawInput').value = eldersString.join('; ');
+
+    const za = document.getElementById('mdrVoteZa').value.trim();
+    const protiv = document.getElementById('mdrVoteProtiv').value.trim();
+    const vozd = document.getElementById('mdrVoteVozd').value.trim();
+    
+    if (za !== '' || protiv !== '' || vozd !== '') {
+        const parts = [];
+        if (za !== '') parts.push(`За: ${za}`);
+        if (protiv !== '') parts.push(`Против: ${protiv}`);
+        if (vozd !== '') parts.push(`Воздержался: ${vozd}`);
+        document.getElementById('mdrVoteResultRaw').value = parts.join('; ');
+    } else {
+        document.getElementById('mdrVoteResultRaw').value = '';
+    }
+
+    const formData = {};
+    ['mdrGeneralForm', 'mdrElderForm', 'mdrStagesForm'].forEach(formId => {
+        const form = document.getElementById(formId);
+        if(form) {
+            form.querySelectorAll('[name]').forEach(inp => {
+                formData[inp.name] = inp.value;
+            });
+        }
+    });
+
+    if (forceStatus !== null) {
+        formData['Статус'] = forceStatus;
+    }
+
+    for (let key in formData) {
+        let val = formData[key];
+        if (val && String(val).match(/^\d{4}-\d{2}-\d{2}$/)) {
+            const p = String(val).split('-');
+            formData[key] = `${p[2]}.${p[1]}.${p[0]}`;
+        }
+    }
+
+    google.script.run.withSuccessHandler(res => {
+        btn.disabled = false;
+        btn.innerHTML = origText;
+        if (res.success) {
+            showToast('Данные успешно сохранены', 'success');
+            
+            // Заменяем запись в локальном кэше новой строкой, присланной сервером
+            const idx = globalMdrData.findIndex(d => String(d['Подъезд. Код']).trim() === String(id).trim());
+            if (idx !== -1) {
+                globalMdrData[idx] = res.record;
+            } else {
+                globalMdrData.push(res.record);
+            }
+
+            // Если введён новый Ответственный СОРК — обновляем опции фильтра без полной перезагрузки
+            const savedSork = String(res.record['Ответственный СОРК'] || '').trim();
+            if (savedSork) {
+                ['mdrFilterSork', 'startFunnelSork'].forEach(filterId => {
+                    const sorkFilter = document.getElementById(filterId);
+                    if (sorkFilter && !Array.from(sorkFilter.options).some(o => o.value === savedSork)) {
+                        const opt = document.createElement('option');
+                        opt.value = savedSork;
+                        opt.textContent = savedSork;
+                        sorkFilter.appendChild(opt);
+                    }
+                });
+                const sorkDatalist = document.getElementById('mdrSorkDatalist');
+                if (sorkDatalist && !Array.from(sorkDatalist.options).some(o => o.value === savedSork)) {
+                    const dOpt = document.createElement('option');
+                    dOpt.value = savedSork;
+                    sorkDatalist.appendChild(dOpt);
+                }
+            }
+
+            applyMdrFilters();
+            renderStartFunnel();
+            if(closeModal && mdrEditModalInstance) mdrEditModalInstance.hide();
+        } else {
+            showToast(res.error, 'danger');
+        }
+    }).saveMdrRecord(id, formData);
+}
+
+function openMdrUploadModal() {
+    mdrSelectedFile = null;
+    document.getElementById('mdrFileNameDisplay').innerText = 'Поддерживаются .xlsx, .csv';
+    document.getElementById('mdrFileNameDisplay').classList.remove('text-primary', 'fw-bold');
+    document.getElementById('btnMdrUploadRun').disabled = true;
+    document.getElementById('mdrUploadResultLog').classList.add('d-none');
+    
+    if(mdrUploadModalInstance) mdrUploadModalInstance.show();
+}
+
+function mdrHandleFiles(files) {
+    if (files.length > 0) {
+        mdrSelectedFile = files[0];
+        document.getElementById('mdrFileNameDisplay').innerText = `Выбран файл: ${mdrSelectedFile.name}`;
+        document.getElementById('mdrFileNameDisplay').classList.add('text-primary', 'fw-bold');
+        document.getElementById('btnMdrUploadRun').disabled = false;
+    }
+}
+
+function mdrUploadFile() {
+    if (!mdrSelectedFile) return;
+    
+    const btn = document.getElementById('btnMdrUploadRun');
+    const log = document.getElementById('mdrUploadResultLog');
+    const logText = document.getElementById('mdrUploadResultText');
+    
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Загрузка...';
+    log.classList.add('d-none');
+    
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        const base64 = e.target.result.split(',')[1];
+        google.script.run.withSuccessHandler(res => {
+            btn.disabled = false; 
+            btn.innerHTML = 'Обновить данные'; 
+            log.classList.remove('d-none');
+            
+            if(res.success) { 
+                log.className = 'alert alert-success border mt-3'; 
+                logText.innerHTML = `Загрузка успешна!<br><b>Обновлено строк:</b> ${res.updated}<br><b>Добавлено новых:</b> ${res.added}`; 
+                showToast('База успешно обновлена', 'success'); 
+                loadMdrData(); 
+            } else { 
+                log.className = 'alert alert-danger border mt-3'; 
+                logText.innerText = 'Ошибка: ' + res.error; 
+            }
+        }).withFailureHandler(err => {
+            btn.disabled = false; 
+            btn.innerHTML = 'Обновить данные'; 
+            log.classList.remove('d-none'); 
+            log.className = 'alert alert-danger border mt-3'; 
+            logText.innerText = 'Системная ошибка: ' + err.message;
+        }).handleMdrUpload(base64, mdrSelectedFile.name);
+    };
+    reader.readAsDataURL(mdrSelectedFile);
+}
+
+// Вспомогательная функция безопасного вывода текста
+function escapeHtml(text) {
+    if (!text) return '';
+    return String(text)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+}
+</script>
