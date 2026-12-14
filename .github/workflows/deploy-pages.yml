@@ -26,14 +26,25 @@ jobs:
         run: bun install
       - name: Build static bundle
         run: bun run build
-      - name: Add .nojekyll for GitHub Pages
+      - name: Copy built app into the Pages root
         run: |
           touch dist/.nojekyll
-          printf '%s %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > dist/.pages-build-id
-      - name: Publish to the existing branch-based Pages site
+          cp dist/app.html dist/index.html
+          cp dist/index.html index.html
+          cp -R dist/assets .
+          cp dist/.nojekyll dist/apple-touch-icon.png dist/favicon.png dist/gas-bridge.js \
+            dist/logo.jpg dist/manifest.webmanifest dist/pwa-192x192.png dist/pwa-512x512.png \
+            dist/pwa-maskable-512x512.png dist/sw.js dist/workbox-*.js .
+      - name: Publish built app to the Pages branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f dist
-          git commit -m "Publish GitHub Pages build" -m "Co-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>"
+          git add -f -- index.html .nojekyll assets apple-touch-icon.png favicon.png gas-bridge.js \
+            logo.jpg manifest.webmanifest pwa-192x192.png pwa-512x512.png pwa-maskable-512x512.png \
+            sw.js workbox-*.js
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git commit -m "Publish GitHub Pages build [skip ci]" \
+            -m "Co-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>"
           git push
