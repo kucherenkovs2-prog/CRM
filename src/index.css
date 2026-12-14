@@ -1,0 +1,13 @@
+@import "tailwindcss";
+@source not "../public/assets/aistudio";
+@source not "../app.html";
+@source not "../dist";
+@source not "../server.ts";
+
+/* Protect Bootstrap 5 collapsible menus from Tailwind visibility utility clash */
+.collapse {
+  visibility: visible !important;
+}
+.collapse:not(.show) {
+  display: none;
+}

@@ -1,0 +1,3366 @@
+/*************************************************************
+* CRM — Google Apps Script (Code.gs)
+* ВЕРСИЯ: FIX + КАЛЬКУЛЯТОР + УНИВЕРСАЛЬНЫЙ ОТЧЕТ (PRO) + MODULAR UI + SALES CRUD + LEADER COMMENTS + SAFE UPDATE + USERS ACCESS + COMMUNICATIONS + VPP ROUTE + ANALYTIC ROUTE + FAST CREATE + AUTO CONTRACT NUMBER + LAZY REJECTED & READONLY FOREIGN DEALS
+*************************************************************/
+
+const APP_CACHE = CacheService.getScriptCache();
+const CACHE_EXPIRATION = 3600;
+const SCRIPT_LOCK = LockService.getScriptLock();
+const LOCK_TIMEOUT = 10000;
+const SCRIPT_TZ = Session.getScriptTimeZone();
+const _EXEC_SHEETS = {};
+
+/* ----------------- Конфигурация Листов (CRM) ----------------- */
+const SHEET_NAMES = {
+MAIN:['Все обращения', 'Все обращения ', 'Лиды'],
+ARCHIVE:['Архив', 'Archive'],
+ARCHIVE_SALES:['Архив продаж', 'Archive Sales', 'архив продаж'],
+KEYS:['Продажи ключей в офисе', 'Продажи ключей', 'Продажи ключей '],
+USERS:['Список пользователей', 'Пользователи'],
+CENTRAL:['Централизованный список', 'Централизованный список '],
+REF:['Справочник', 'Справочник '],
+PLANS:['План факт', 'План', 'Планы'],
+HIST_DEALS:['История сделок', 'History Deals'],
+HIST_KEYS:['История ключей', 'History Keys'],
+RATINGS:['Рейтинг', 'Rating', 'Ratings'],
+NOTIFICATIONS:['Уведомления', 'Notifications'],
+ADDRESSES:['Адресный список', 'Адресный список '],
+COMMUNICATIONS: ['Коммуникации', 'Communications'],
+VPP: ['ВПП', 'VPP']
+};
+
+/* ----------------- Конфигурация Импорта (ETL) ----------------- */
+const TARGET_SHEET_LEADS = "Все обращения";
+const TARGET_SHEET_SALES = "Продажи";
+const COMMENT_SEPARATOR = " | ";
+
+const FOLDER_ID_SALES = "14W3v9n2oUyvPvl796-8PZwDAe64SnBOS";
+const FOLDER_ID_LEADS = "1FHxk5eOAELC7jLAu5_XhJrnqGGE8N3_j";
+
+const FAVICON_URL = "https://i-mg24.ru/images/021026133101-jp4zk.jpg";
+
+const TARGET_HEADERS_CONFIG =[
+"ФИО", "Телефон", "e-mail", "Адрес", "Дата обращения",
+"Дата последнего звонка", "Дата следующего звонка",
+"Укажите существенную информацию, которая поможет в дальнейшем конструктивно общаться с клиентом",
+"Источник клиента", "ФИО СОТО (от кого заявка)", "Канал коммуникации с клиентом",
+"Статус заявки", "Интерес к оборудования", "Причина отказа",
+"Опишите клиента своими словами портрет клиента", "Что продали",
+"Укажите акции, активные на договоре", "Дата договора",
+"Планируемая дата подключения", "Дата подключения",
+"ФИО ответственного менеджера", "ФИО СОТО Монтаж",
+"Сумма предоплаты", "Общая стоимость продажи",
+"Оформлен возврат", "Сумма возврата", "Причина возврата",
+"Дата возврата", "Группа услуг", "Тип оплаты", "ID сделки", "Подразделение",
+"Этаж клиента", "Этаж ВПП", "Дата расчета ВПП", "Результат расчета подключения",
+"Цвет карточки", "Комментарий руководителя", "Комментарий при завершении", "Договор"
+];
+
+const DATE_COLUMNS_IMPORT =[
+"Дата обращения", "Дата последнего звонка", "Дата следующего звонка",
+"Дата договора", "Планируемая дата подключения", "Дата подключения", "Дата возврата",
+"Дата расчета ВПП"
+];
+
+/* ----------------- Маппинги Импорта ----------------- */
+const SALES_MAPPING = {
+direct: {
+ "Адресс": "Адрес",
+ "Принял": "ФИО ответственного менеджера",
+ "Дата создания": "Дата обращения",
+ "Дата завершения": "Дата подключения",
+ "Получатель": "Телефон",
+ "Группа услуг": "Группа услуг",
+ "Оборудование": "Что продали",
+ "Итоговая стоимость": "Общая стоимость продажи",
+ "Тип оплаты": "Тип оплаты",
+ "Назначенный сервисник (Для сервисных работ/Для сервисных платных работ)": "ФИО СОТО Монтаж"
+},
+combined:[
+ "Тематика",
+ "Комментарий при завершении",
+ "Комментарий по заявке",
+ "Количество",
+ "Тег",
+ "Доп.теги",
+ "Комментарий для сервисника (Для сервисных работ/Для сервисных платных работ)",
+ "№ заявки"
+],
+filter: { column: "Факт оплаты", value: "Да" },
+static: { "Статус заявки": "Выполнена" }
+};
+
+const LEADS_MAPPING = {
+direct: { "Адресс": "Адрес", "Завершил": "ФИО ответственного менеджера", "Дата завершения": "Дата обращения", "Получатель": "Телефон" },
+combined:["Комментарий (Обычный текст)", "комментарии: ОРК", "Тематика", "Тег", "Доп.теги", "Комментарий при завершении"],
+static: {}
+};
+
+const SOURCE_CONDITIONS = {
+"Входящий звонок":["Входящий звонок", "Входящий звонок"],
+"Сайт ЦС":["Сайт ЦС", "Исходящий звонок"],
+"ВК":["ВК", "Исходящий звонок"],
+"Личный кабинет":["Личный кабинет", "Исходящий звонок"],
+"Обращение WA офис":["Мессенджеры", "Входящий в мессенджеры"],
+"Чат бот":["Чат бот", "Исходящий звонок"],
+"Заявки ЭРТХ":["Заявки ЭРТХ", "Исходящий звонок"],
+"Входящий офис":["РИМ в подъезде", "Входящий звонок"],
+"Исходящий звонок":["Целевой обзвон", "Исходящий звонок"],
+"Офис":["Новый посетитель", "Новый визит в офис"],
+"РИМ":["РИМ в подъезде", "Входящий звонок"],
+"Заявки Телеграмм":["Мессенджеры", "Входящий мессенджеры"],
+"Электронная почта":["Электронная почта", "Исходящий звонок"],
+"Озон":["Озон", "Исходящий звонок"],
+"МП исполнитель":["ТК СОТО", "Заявка ОТО в момент подключения УВБ"],
+"Авито":["Авито", "Исходящий звонок"],
+"Отмененная заявка":["Отмененная заявка", "Исходящий звонок"],
+};
+
+/* ----------------- Конфигурация Документов (CRM) ----------------- */
+const DOC_CONFIG = {
+FOLDER_ID: '1t3MJj1b0dp6spmoxPDEcUOWQZiQzARn8',
+TEMPLATES: {
+ 'contract': {
+   id: '11caaLQN9nI-WTDbSCxuzM9o8dizEHLMXdzw8EyWNCbI',
+   namePrefix: 'Договор подряда УВБ',
+   colName: 'DocLink_Contract'
+ },
+ 'invoice': {
+   id: '1P1s7cuJO52qY_QSZBwuPd1S4Cew0nKhjsQQvF-O2tyQ',
+   namePrefix: 'Накладная на получение оборудования',
+   colName: 'DocLink_Invoice'
+ },
+ 'act': {
+   id: '1xBiFR81Lz820fjwYrfVVJscf6-DSRSK9sW3y9Cxtkpo',
+   namePrefix: 'Договор на ТО',
+   colName: 'DocLink_Act'
+ }
+}
+};
+
+/* ----------------- Точка входа ----------------- */
+function doGet(e) {
+ const page = (e && e.parameter && e.parameter.page) ? String(e.parameter.page).toLowerCase().trim() : 'index';
+ 
+ if (page === 'vpp') {
+   return HtmlService.createTemplateFromFile('vpp_wiw')
+    .evaluate()
+    .setTitle('CRM — Проверка ВПП')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+ }
+
+ if (page === 'analytic' || page === 'analytics') {
+   return HtmlService.createTemplateFromFile('Analytic_wiw')
+    .evaluate()
+    .setTitle('CRM — Аналитика')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+ }
+
+ return HtmlService.createTemplateFromFile('index')
+  .evaluate()
+  .setTitle('CRM — Рабочее место')
+  .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+  .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+/* ----------------- Функция для подключения модулей ----------------- */
+function include(filename) {
+  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+/* ----------------- ГЕНЕРАТОР ID ----------------- */
+function generateUniqueId(prefix) {
+const uuid = Utilities.getUuid();
+const parts = uuid.split('-');
+return prefix + parts[0] + parts[1];
+}
+
+/* ----------------- ПОИСК И УТИЛИТЫ ----------------- */
+function getCachedSheet(cacheKey, preferredNames, fallbackKeywords) {
+if (cacheKey && _EXEC_SHEETS[cacheKey]) {
+ return _EXEC_SHEETS[cacheKey];
+}
+const ss = SpreadsheetApp.getActiveSpreadsheet();
+for (const n of (preferredNames ||[])) {
+ const sh = ss.getSheetByName(n);
+ if (sh) {
+   if (cacheKey) _EXEC_SHEETS[cacheKey] = sh;
+   return sh;
+ }
+}
+const sheets = ss.getSheets();
+const kws = (fallbackKeywords && fallbackKeywords.length) ? fallbackKeywords : preferredNames;
+for (const sh of sheets) {
+ const nm = (sh.getName() || '').toLowerCase();
+ for (const kw of (kws ||[])) {
+   if (!kw) continue;
+   if (nm.indexOf(kw.toLowerCase()) !== -1) {
+     if (cacheKey) _EXEC_SHEETS[cacheKey] = sh;
+     return sh;
+   }
+ }
+}
+return null;
+}
+
+function getCachedHeaders(sheet) {
+if (!sheet) return { headers:[], map: {} };
+const lastCol = sheet.getLastColumn();
+if (lastCol < 1) return { headers:[], map: {} };
+const range = sheet.getRange(1, 1, 1, lastCol);
+const rawHeaders = range.getValues()[0].map(h => String(h || ''));
+const map = {};
+rawHeaders.forEach((h, i) => {
+ map[String(h || '').trim().toLowerCase()] = i;
+});
+return { headers: rawHeaders, map: map };
+}
+
+function findRowNumberById(sheet, idHeaderName, idValue, headerMap) {
+if (!idValue) return null;
+const colIndex = headerMap[idHeaderName.toLowerCase().trim()];
+if (colIndex === undefined) return null;
+const lastRow = sheet.getLastRow();
+if (lastRow < 2) return null;
+
+const ids = sheet.getRange(2, colIndex + 1, lastRow - 1, 1).getValues();
+const targetId = String(idValue).trim();
+for (let i = 0; i < ids.length; i++) {
+ if (String(ids[i][0]).trim() === targetId) {
+   return i + 2;
+ }
+}
+return null;
+}
+
+function ensureHeadersExist(sheet, dataObj) {
+  const { headers, map } = getCachedHeaders(sheet);
+  const newHeaders = [];
+  const ignoredKeys = new Set(['userid', '__rownum', '__hasrealrownum', 'isarchived']);
+  
+  for (const key in dataObj) {
+    const lowerKey = String(key || '').toLowerCase().trim();
+    if (!lowerKey || ignoredKeys.has(lowerKey)) continue;
+    if (map[lowerKey] === undefined && !newHeaders.some(h => h.toLowerCase().trim() === lowerKey)) {
+      newHeaders.push(key);
+    }
+  }
+  
+  if (newHeaders.length > 0) {
+    const lastCol = sheet.getLastColumn() || 0;
+    sheet.getRange(1, lastCol + 1, 1, newHeaders.length)
+         .setValues([newHeaders])
+         .setFontWeight("bold");
+    
+    newHeaders.forEach((h, i) => {
+      map[h.toLowerCase().trim()] = lastCol + i;
+      headers.push(h);
+    });
+  }
+  return { headers, map };
+}
+
+/* ----------------- ПРОВЕРКА ПРАВ ДОСТУПА К СДЕЛКЕ ----------------- */
+function getUserRecordById(userId) {
+  if (!userId || userId === 'system') return null;
+  const sh = getCachedSheet('userSheet', SHEET_NAMES.USERS, ['пользователи']);
+  if (!sh) return null;
+  const data = sh.getDataRange().getValues();
+  const targetId = String(userId).trim();
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][7]).trim() === targetId) {
+      return {
+        city: String(data[i][0] || '').trim(),
+        fio: String(data[i][1] || '').trim(),
+        position: String(data[i][2] || '').trim(),
+        department: String(data[i][3] || '').trim(),
+        role: String(data[i][6] || '').trim(),
+        id: String(data[i][7] || '').trim()
+      };
+    }
+  }
+  return null;
+}
+
+function canUserModifyDealRow(rowValues, map, userId) {
+  const user = getUserRecordById(userId);
+  if (!user) return true; // системные вызовы или если пользователь не передан
+  if (user.role === 'Администратор') return true;
+
+  const statusIdx = map['статус заявки'];
+  const deptIdx = map['подразделение'];
+  const mgrIdx = map['фио ответственного менеджера'];
+
+  const status = statusIdx !== undefined ? String(rowValues[statusIdx] || '').trim() : '';
+  if (status === 'Новая') return true;
+
+  if (user.role === 'Руководитель') {
+    const dealDept = deptIdx !== undefined ? String(rowValues[deptIdx] || '').trim().toLowerCase() : '';
+    return dealDept === user.department.toLowerCase();
+  }
+  if (user.role === 'Пользователь') {
+    const dealMgr = mgrIdx !== undefined ? String(rowValues[mgrIdx] || '').trim() : '';
+    return dealMgr === user.fio;
+  }
+  return true;
+}
+
+function getNotifications() {
+const sh = getCachedSheet('notifSheet', SHEET_NAMES.NOTIFICATIONS);
+if (!sh) return { success: true, notifications:[] };
+const lastRow = sh.getLastRow();
+if (lastRow < 2) return { success: true, notifications:[] };
+const data = sh.getRange(2, 1, lastRow - 1, 4).getValues();
+const notifs = data.map(r => ({
+ city: r[0],
+ title: r[1],
+ description: r[2],
+ link: r[3]
+}));
+return { success: true, notifications: notifs };
+}
+
+function getCalendarData(requestingUser) {
+if (!requestingUser) return { success: false, error: "Нет авторизации" };
+const sh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN,['все обращения']);
+if (!sh) return { success: false, error: 'База не найдена' };
+const { headers, map } = getCachedHeaders(sh);
+const statusIdx = map['статус заявки'];
+const datePlanIdx = map['планируемая дата подключения'];
+const addrIdx = map['адрес'];
+const otoIdx = map['фио сото монтаж'];
+const managerIdx = map['фио ответственного менеджера'];
+const idIdx = map['id сделки'];
+if (statusIdx === undefined || datePlanIdx === undefined) {
+ return { success: true, events:[] };
+}
+const lastRow = sh.getLastRow();
+if (lastRow < 2) return { success: true, events:[] };
+const data = sh.getRange(2, 1, lastRow - 1, headers.length).getValues();
+const events =[];
+const dept = (requestingUser.department || "").toUpperCase();
+const role = (requestingUser.role || "").toUpperCase();
+
+const isAdmin = role === "АДМИНИСТРАТОР" || role === "РУКОВОДИТЕЛЬ" || role === "ПОЛЬЗОВАТЕЛЬ";
+const isOTO = dept.includes("ОТО") || isAdmin;
+
+data.forEach((row, i) => {
+ const status = String(row[statusIdx]).trim();
+ if (status !== "Создана заявка в спектр") return;
+ const rawDate = row[datePlanIdx];
+ if (!rawDate || !(rawDate instanceof Date)) return;
+ const event = {
+   id: row[idIdx],
+   date: Utilities.formatDate(rawDate, SCRIPT_TZ, "yyyy-MM-dd"),
+   address: row[addrIdx],
+   responsible: isOTO ? row[otoIdx] : row[managerIdx],
+   type: isOTO ? 'Montage' : 'Manager',
+   __rowNum: i + 2
+ };
+ events.push(event);
+});
+return { success: true, events: events };
+}
+
+/* ----------------- ИМПОРТ ФАЙЛОВ ----------------- */
+function handleFileUpload(data, name, type) {
+let tempFileId = null;
+try {
+ SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+ const decoded = Utilities.base64Decode(data);
+ const blob = Utilities.newBlob(decoded, MimeType.MICROSOFT_EXCEL, name);
+ let mapping, targetSheetName;
+ if (type === 'sales') {
+   mapping = SALES_MAPPING;
+   targetSheetName = TARGET_SHEET_SALES;
+ } else {
+   mapping = LEADS_MAPPING;
+   targetSheetName = TARGET_SHEET_LEADS;
+ }
+
+ let rawData =[];
+ if (name.toLowerCase().endsWith('.csv')) {
+   rawData = Utilities.parseCsv(blob.getDataAsString("windows-1251"));
+ } else {
+   const resource = {
+     title: "[TEMP] " + name,
+     mimeType: MimeType.GOOGLE_SHEETS
+   };
+   const insertedFile = Drive.Files.insert(resource, blob, {convert: true});
+   tempFileId = insertedFile.id;
+   const ssTemp = SpreadsheetApp.openById(tempFileId);
+   rawData = ssTemp.getSheets()[0].getDataRange().getValues();
+   DriveApp.getFileById(tempFileId).setTrashed(true);
+   tempFileId = null;
+ }
+
+ if (!rawData || rawData.length < 2) throw new Error("Файл пуст или не содержит данных.");
+
+ const processedDataObjects = processDataToObjects(rawData, mapping, targetSheetName);
+ if (processedDataObjects.length > 0) {
+   updateTargetSheetDynamic(processedDataObjects, targetSheetName);
+   SpreadsheetApp.flush();
+   return { success: true, message: `Загружено строк: ${processedDataObjects.length}` };
+ } else {
+   return { success: true, message: "Новых данных не найдено или нет совпадений по сотрудникам." };
+ }
+
+} catch (e) {
+ if (tempFileId) {
+   try { DriveApp.getFileById(tempFileId).setTrashed(true); } catch(err) {}
+ }
+ return { success: false, error: "Ошибка импорта: " + e.message };
+} finally {
+ SCRIPT_LOCK.releaseLock();
+}
+}
+
+function apiRunSalesPipeline() {
+const result = loadDataGeneral(FOLDER_ID_SALES, SALES_MAPPING, TARGET_SHEET_SALES);
+if (result.success) {
+ return { success: true, message: "Продажи загружены из папки." };
+} else {
+ return result;
+}
+}
+
+function apiRunLeadsPipeline() {
+const result = loadDataGeneral(FOLDER_ID_LEADS, LEADS_MAPPING, TARGET_SHEET_LEADS);
+if (result.success) {
+ return { success: true, message: "Лиды загружены из папки." };
+} else {
+ return result;
+}
+}
+
+function loadDataGeneral(folderId, mapping, sheetName) {
+try {
+ const data = getFileDataFromFolder(folderId);
+ if (!data || data.length < 2) return { success: false, error: "Файл пуст или не найден в папке." };
+ const processedDataObjects = processDataToObjects(data, mapping, sheetName);
+ if (processedDataObjects.length > 0) {
+   updateTargetSheetDynamic(processedDataObjects, sheetName);
+   SpreadsheetApp.flush();
+   return { success: true, count: processedDataObjects.length };
+ } else {
+   return { success: false, error: "Новых данных нет или нет совпадений по сотрудникам." };
+ }
+} catch (e) {
+ return { success: false, error: e.message };
+}
+}
+
+function processDataToObjects(rawData, mapping, targetSheetName) {
+const sourceHeaders = rawData[0];
+const sourceData = rawData.slice(1);
+const processedObjects =[];
+const headerIndices = {};
+sourceHeaders.forEach((h, i) => headerIndices[h.trim()] = i);
+const essentialInfoHeader = "Укажите существенную информацию, которая поможет в дальнейшем конструктивно общаться с клиентом";
+const ss = SpreadsheetApp.getActiveSpreadsheet();
+const targetSheet = ss.getSheetByName(targetSheetName) || ss.insertSheet(targetSheetName);
+const existingDuplicates = getExistingDuplicateKeys(targetSheet);
+
+let validEmployees = new Set();
+if (targetSheetName === TARGET_SHEET_SALES) {
+ validEmployees = getValidEmployeesFromRef();
+}
+
+const employeeDepartments = getEmployeeDepartmentsFromRef();
+
+for (let i = 0; i < sourceData.length; i++) {
+ const row = sourceData[i];
+ if (targetSheetName === TARGET_SHEET_SALES) {
+   const valManager = (headerIndices["Принял"] !== undefined) ? String(row[headerIndices["Принял"]]).trim() : "";
+   const valService = (headerIndices["Назначенный сервисник (Для сервисных работ/Для сервисных платных работ)"] !== undefined) ?
+                      String(row[headerIndices["Назначенный сервисник (Для сервисных работ/Для сервисных платных работ)"]]).trim() : "";
+ 
+   if (!validEmployees.has(valManager) && !validEmployees.has(valService)) {
+     continue;
+   }
+ }
+
+ const newRowObj = {};
+ let skip = false;
+ if (mapping.filter) {
+   const idx = headerIndices[mapping.filter.column];
+   if (idx === undefined || row[idx].toString().trim().toLowerCase() !== mapping.filter.value.toLowerCase()) skip = true;
+ }
+ if (skip) continue;
+ for (const src in mapping.direct) {
+   const target = mapping.direct[src];
+   const srcIdx = headerIndices[src];
+   if (srcIdx !== undefined) {
+     let value = row[srcIdx];
+     if (target === "Группа услуг" && value && value.toString().trim().toUpperCase() === "КУД") {
+       value = "УВБ";
+     }
+     newRowObj[target] = DATE_COLUMNS_IMPORT.includes(target) ? formatImportDate(value) : value;
+   }
+ }
+ if (mapping === SALES_MAPPING) {
+   if (row[headerIndices["Принял"]] === "МП исполнитель") {
+     newRowObj["ФИО ответственного менеджера"] = row[headerIndices["Назначенный сервисник (Для сервисных работ/Для сервисных платных работ)"]] || "";
+   }
+ }
+ newRowObj[essentialInfoHeader] = mapping.combined
+   .map(h => (headerIndices[h] !== undefined && row[headerIndices[h]]) ? row[headerIndices[h]].toString().trim() : '')
+   .filter(v => v !== '').join(COMMENT_SEPARATOR);
+ const srcVal = (headerIndices["Источник"] !== undefined) ? row[headerIndices["Источник"]].toString().trim() : "";
+ if (SOURCE_CONDITIONS[srcVal]) {
+   newRowObj["Источник клиента"] = SOURCE_CONDITIONS[srcVal][0];
+   newRowObj["Канал коммуникации с клиентом"] = SOURCE_CONDITIONS[srcVal][1];
+ }
+ const thIdx = headerIndices["Тематика"];
+ if (thIdx !== undefined && row[thIdx]) {
+   const val = row[thIdx].toString().trim();
+   if (val.includes("Консультация") || val.includes("Удержание")) {
+     newRowObj["Источник клиента"] = "Нетиповое обращение ЕКЦ";
+     newRowObj["Канал коммуникации с клиентом"] = "Исходящий звонок";
+   }
+ }
+ for (const key in mapping.static) newRowObj[key] = mapping.static[key];
+ if (mapping === LEADS_MAPPING) {
+   applyLeadsLogic(newRowObj, row, headerIndices);
+ }
+
+ if (!newRowObj["ID сделки"]) {
+   newRowObj["ID сделки"] = generateUniqueId('deal_');
+ }
+
+ const managerFio = String(newRowObj["ФИО ответственного менеджера"] || "").trim();
+ if (managerFio && employeeDepartments[managerFio]) {
+   newRowObj["Подразделение"] = employeeDepartments[managerFio];
+ } else {
+   newRowObj["Подразделение"] = "ЕКЦ";
+ }
+
+ const dupKey = `${newRowObj["Адрес"]}|${newRowObj[essentialInfoHeader]}`;
+ if (existingDuplicates.has(dupKey)) continue;
+ existingDuplicates.add(dupKey);
+ processedObjects.push(newRowObj);
+}
+return processedObjects;
+}
+
+function getValidEmployeesFromRef() {
+const validSet = new Set();
+const refSh = getCachedSheet('ref', SHEET_NAMES.REF);
+if (!refSh) return validSet;
+const lastRow = refSh.getLastRow();
+const lastCol = refSh.getLastColumn();
+if (lastRow < 2 || lastCol < 1) return validSet;
+
+const headers = refSh.getRange(1, 1, 1, lastCol).getValues()[0];
+let fioColIndex = -1;
+for (let i = 0; i < headers.length; i++) {
+ if (String(headers[i]).trim() === "ФИО Сотрудника") {
+   fioColIndex = i;
+   break;
+ }
+}
+
+if (fioColIndex === -1) return validSet;
+
+const data = refSh.getRange(2, fioColIndex + 1, lastRow - 1, 1).getValues();
+data.forEach(r => {
+ const val = String(r[0]).trim();
+ if (val) validSet.add(val);
+});
+return validSet;
+}
+
+function getEmployeeDepartmentsFromRef() {
+const depMap = {};
+const refSh = getCachedSheet('ref', SHEET_NAMES.REF);
+if (!refSh) return depMap;
+const lastRow = refSh.getLastRow();
+const lastCol = refSh.getLastColumn();
+if (lastRow < 2 || lastCol < 1) return depMap;
+
+const headers = refSh.getRange(1, 1, 1, lastCol).getValues()[0];
+let fioColIndex = -1;
+let deptColIndex = -1;
+for (let i = 0; i < headers.length; i++) {
+ const hName = String(headers[i]).trim().toLowerCase();
+ if (hName === "фио сотрудника") fioColIndex = i;
+ if (hName === "подразделение") deptColIndex = i;
+}
+
+if (fioColIndex === -1) return depMap;
+
+const data = refSh.getRange(2, 1, lastRow - 1, lastCol).getValues();
+data.forEach(r => {
+ const fio = String(r[fioColIndex]).trim();
+ const dept = deptColIndex !== -1 ? String(r[deptColIndex]).trim() : "";
+ if (fio) {
+   depMap[fio] = dept;
+ }
+});
+return depMap;
+}
+
+function updateTargetSheetDynamic(dataObjects, sheetName) {
+const ss = SpreadsheetApp.getActiveSpreadsheet();
+let sheet = ss.getSheetByName(sheetName);
+if (!sheet) {
+ sheet = ss.insertSheet(sheetName);
+ sheet.getRange(1, 1, 1, TARGET_HEADERS_CONFIG.length).setValues([TARGET_HEADERS_CONFIG]).setFontWeight("bold");
+}
+const currentHeaders = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+const colMap = {};
+currentHeaders.forEach((h, i) => { if(h) colMap[h.trim()] = i; });
+const rowsToAppend = dataObjects.map(obj => {
+ const row = new Array(currentHeaders.length).fill("");
+ for (const key in obj) {
+   if (colMap[key] !== undefined) {
+     row[colMap[key]] = obj[key];
+   }
+ }
+ return row;
+});
+if (rowsToAppend.length > 0) {
+ const startRow = sheet.getLastRow() + 1;
+ sheet.getRange(startRow, 1, rowsToAppend.length, currentHeaders.length).setValues(rowsToAppend).setFontFamily("Roboto").setFontSize(10);
+ const dateColIdx = colMap["Дата обращения"] !== undefined ? colMap["Дата обращения"] + 1 : 1;
+ if (sheet.getLastRow() > 1) {
+   sheet.getRange(2, 1, sheet.getLastRow() - 1, currentHeaders.length).sort({column: dateColIdx, ascending: true});
+ }
+}
+}
+
+function applyLeadsLogic(newRow, sourceRow, indices) {
+const essentialInfoHeader = "Укажите существенную информацию, которая поможет в дальнейшем конструктивно общаться с клиентом";
+if (newRow[essentialInfoHeader] && newRow[essentialInfoHeader].includes("УВБ//")) {
+  newRow["Группа услуг"] = "УВБ";
+}
+
+const tags = (indices["Доп.теги"] !== undefined) ? sourceRow[indices["Доп.теги"]].toString().toLowerCase() : "";
+const ork = (indices["комментарии: ОРК"] !== undefined) ? sourceRow[indices["комментарии: ОРК"]].toString().toLowerCase() : "";
+const comm = (indices["Комментарий (Обычный текст)"] !== undefined) ? sourceRow[indices["Комментарий (Обычный текст)"]].toString().toLowerCase() : "";
+const fullText = tags + " " + ork + " " + comm;
+
+if (tags.includes("сделка")) {
+ newRow["Статус заявки"] = "Выполнена";
+ newRow["Причина отказа"] = "";
+ return;
+}
+const tkRegex = /(?:^|[^а-яёa-z0-9])тк(?:$|[^а-яёa-z0-9])/;
+if (tkRegex.test(fullText)) {
+ newRow["Статус заявки"] = "Потенциальный";
+ newRow["Причина отказа"] = "";
+ const dateMatch = fullText.match(/(\d{1,2}[\.\/]\d{1,2}(?:[\.\/]\d{2,4})?)/);
+ const hasCallKeyword = fullText.includes("звонить") ||
+                        fullText.includes("набрать") ||
+                        fullText.includes("созвон") ||
+                        fullText.includes("перезвон") ||
+                        fullText.includes("перезвонить");
+
+ if (dateMatch && hasCallKeyword) {
+   newRow["Дата следующего звонка"] = dateMatch[1];
+ }
+} else {
+ newRow["Статус заявки"] = "Отказ";
+ newRow["Причина отказа"] = fullText.includes("увб") ? (fullText.includes("дорого") ? "Дорого" : "Не интересно") : "Не предлагали";
+}
+}
+
+function getFileDataFromFolder(folderId) {
+const folder = DriveApp.getFolderById(folderId.replace(/.*\//, ''));
+const files = folder.getFiles();
+let newest = null;
+let newestTime = 0;
+while (files.hasNext()) {
+ const f = files.next();
+ if (f.getLastUpdated().getTime() > newestTime && !f.getName().startsWith(".")) {
+   newest = f;
+   newestTime = f.getLastUpdated().getTime();
+ }
+}
+if (!newest) throw new Error("Файл не найден.");
+const mime = newest.getMimeType();
+if (mime === MimeType.GOOGLE_SHEETS) return SpreadsheetApp.openById(newest.getId()).getSheets()[0].getDataRange().getValues();
+if (mime.includes("csv") || mime.includes("text")) return Utilities.parseCsv(newest.getBlob().getDataAsString("windows-1251"));
+const excelFile = DriveApp.getFileById(newest.getId());
+const resource = {
+ title: "[TEMP] " + excelFile.getName(),
+ mimeType: MimeType.GOOGLE_SHEETS,
+ parents:[{id: DriveApp.getRootFolder().getId()}]
+};
+const insertedFile = Drive.Files.insert(resource, excelFile.getBlob(), {convert: true});
+const ss = SpreadsheetApp.openById(insertedFile.id);
+const data = ss.getSheets()[0].getDataRange().getValues();
+DriveApp.getFileById(insertedFile.id).setTrashed(true);
+return data;
+}
+
+function formatImportDate(v) {
+if (!v) return "";
+if (v instanceof Date) return Utilities.formatDate(v, SCRIPT_TZ, "dd.MM.yyyy");
+return v.toString().split(" ")[0].replace(/\//g, ".");
+}
+
+function getExistingDuplicateKeys(sheet) {
+const keys = new Set();
+const lastRow = sheet.getLastRow();
+if (lastRow < 2) return keys;
+const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+const addrIdx = headers.indexOf("Адрес");
+const infoIdx = headers.indexOf("Укажите существенную информацию, которая поможет в дальнейшем конструктивно общаться с клиентом");
+if (addrIdx === -1 || infoIdx === -1) return keys;
+const data = sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn()).getValues();
+data.forEach(r => keys.add(`${r[addrIdx]}|${r[infoIdx]}`));
+return keys;
+}
+
+/* ----------------- CRM ДОКУМЕНТЫ ----------------- */
+function getNextContractNumber(sheet, contractColIdx) {
+  const lastRow = sheet.getLastRow();
+  let maxNum = null;
+  if (lastRow >= 2 && contractColIdx !== undefined && contractColIdx >= 0) {
+    const values = sheet.getRange(2, contractColIdx + 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < values.length; i++) {
+      const raw = values[i][0];
+      if (raw === null || raw === undefined || raw === '') continue;
+      const str = String(raw).trim();
+      const numMatch = str.match(/№\s*(\d+)/) || str.match(/(\d+)\s*$/);
+      if (numMatch) {
+        const num = parseInt(numMatch[1], 10);
+        if (!isNaN(num) && (maxNum === null || num > maxNum)) {
+          maxNum = num;
+        }
+      }
+    }
+  }
+  const nextNum = (maxNum === null) ? 100 : (maxNum + 1);
+  return 'УВБ №' + nextNum;
+}
+
+function generateDealDocument(rowNum, dealId, docType, userId) {
+try {
+ SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+ const config = DOC_CONFIG.TEMPLATES[docType];
+ if (!config) throw new Error('Неизвестный тип документа');
+ const sh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN,['все обращения']);
+ if (!sh) throw new Error('Лист сделок не найден');
+ const { headers, map } = getCachedHeaders(sh);
+ let targetRow = parseInt(rowNum);
+ if (!targetRow || targetRow <= 0) {
+   targetRow = findRowNumberById(sh, 'id сделки', dealId, map);
+ }
+ if (!targetRow) throw new Error('Сделка не найдена');
+
+ const preCheckValues = sh.getRange(targetRow, 1, 1, headers.length).getValues()[0];
+ if (userId && !canUserModifyDealRow(preCheckValues, map, userId)) {
+   throw new Error('Нет прав на формирование документов для чужой сделки.');
+ }
+
+ // Гарантируем наличие столбца "Договор" при формировании договора подряда
+ if (docType === 'contract' && map['договор'] === undefined) {
+   const prevLastCol = sh.getLastColumn();
+   if (prevLastCol >= sh.getMaxColumns()) {
+     sh.insertColumnAfter(prevLastCol);
+   }
+   sh.getRange(1, prevLastCol + 1).setValue('Договор');
+   headers.push('Договор');
+   map['договор'] = prevLastCol;
+ }
+
+ const rowValues = sh.getRange(targetRow, 1, 1, headers.length).getValues()[0];
+ const dealData = {};
+ headers.forEach((h, i) => {
+   dealData[h] = rowValues[i];
+ });
+
+ // Автоматическая генерация номера договора для договора подряда
+ let contractNumber = '';
+ if (docType === 'contract') {
+   const contractColIdx = map['договор'];
+   const contractHeaderName = headers[contractColIdx];
+   contractNumber = String(dealData[contractHeaderName] || '').trim();
+   if (!contractNumber) {
+     contractNumber = getNextContractNumber(sh, contractColIdx);
+     sh.getRange(targetRow, contractColIdx + 1).setValue(contractNumber);
+     dealData[contractHeaderName] = contractNumber;
+   }
+ }
+
+ const replacements = {};
+ for (const[key, val] of Object.entries(dealData)) {
+   let cleanVal = val;
+   if (val instanceof Date) cleanVal = Utilities.formatDate(val, SCRIPT_TZ, 'dd.MM.yyyy');
+   if (val === null || val === undefined) cleanVal = '';
+   replacements['{' + key + '}'] = String(cleanVal);
+ }
+ if (contractNumber) {
+   replacements['{Договор}'] = contractNumber;
+ }
+
+ const productsKey = headers.find(h => String(h || '').trim().toLowerCase() === 'что продали');
+ if (productsKey) {
+   const prodStr = String(dealData[productsKey] || '');
+   const products = prodStr ? prodStr.split(',').map(s => s.trim()) :[];
+   for (let i = 1; i <= 10; i++) {
+     replacements[`{Что продали${i}}`] = products[i - 1] || '';
+   }
+ }
+
+ const sumKey = headers.find(h => h.toLowerCase().includes('общая стоимость продажи'));
+ const prepayKey = headers.find(h => String(h || '').toLowerCase().includes('сумма предоплаты'));
+ 
+ let totalSumForCalc = 0;
+ let prepaySumForCalc = 0;
+ 
+ if (sumKey) {
+   const sumVal = parseFloat(String(dealData[sumKey]).replace(/\s/g, '').replace(',', '.'));
+   replacements['{Прописью Общая стоимость продажи}'] = sumToString(sumVal);
+   totalSumForCalc = isNaN(sumVal) ? 0 : sumVal;
+ } else {
+   replacements['{Прописью Общая стоимость продажи}'] = '---';
+ }
+ 
+ if (prepayKey && dealData[prepayKey]) {
+   const prepayVal = parseFloat(String(dealData[prepayKey]).replace(/\s/g, '').replace(',', '.'));
+   prepaySumForCalc = isNaN(prepayVal) ? 0 : prepayVal;
+ }
+ 
+ const leftToPay = totalSumForCalc - prepaySumForCalc;
+ replacements['{Осталось оплатить}'] = leftToPay.toString();
+ replacements['{Прописью Осталось оплатить}'] = sumToString(leftToPay); 
+
+ const address = dealData['Адрес'] || 'Без адреса';
+ const safeAddress = address.replace(/[\/\\?%*:|"<>]/g, '-');
+ const newFileName = `${config.namePrefix} ${safeAddress}`;
+ const folder = DriveApp.getFolderById(DOC_CONFIG.FOLDER_ID);
+ const templateFile = DriveApp.getFileById(config.id);
+ const newFile = templateFile.makeCopy(newFileName, folder);
+ const newDoc = DocumentApp.openById(newFile.getId());
+ const body = newDoc.getBody();
+ for (const[placeholder, value] of Object.entries(replacements)) {
+   body.replaceText(placeholder, value);
+ }
+ newDoc.saveAndClose();
+ const newUrl = newFile.getUrl();
+ let colIdx = map[config.colName.toLowerCase()];
+ if (colIdx === undefined) {
+   const prevLastCol = sh.getLastColumn();
+   if (prevLastCol >= sh.getMaxColumns()) {
+     sh.insertColumnAfter(prevLastCol);
+   }
+   sh.getRange(1, prevLastCol + 1).setValue(config.colName);
+   colIdx = prevLastCol;
+   headers.push(config.colName);
+   map[config.colName.toLowerCase()] = colIdx;
+ }
+ sh.getRange(targetRow, colIdx + 1).setValue(newUrl);
+ SpreadsheetApp.flush();
+
+ const logMsg = contractNumber
+   ? 'Сгенерирован документ: ' + config.namePrefix + ' (' + contractNumber + ')'
+   : 'Сгенерирован документ: ' + config.namePrefix;
+ logHistory('deal', dealId, userId || 'system', logMsg);
+
+ const result = { success: true, url: newUrl, colName: config.colName };
+ if (contractNumber) result.contractNumber = contractNumber;
+ return result;
+} catch (e) {
+ return { success: false, error: e.message };
+} finally {
+ SCRIPT_LOCK.releaseLock();
+}
+}
+
+function deleteDealDocument(rowNum, dealId, docType, userId) {
+try {
+ SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+ const config = DOC_CONFIG.TEMPLATES[docType];
+ const sh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN,['все обращения']);
+ const { headers, map } = getCachedHeaders(sh);
+ let targetRow = parseInt(rowNum);
+ if (!targetRow || targetRow <= 0) targetRow = findRowNumberById(sh, 'id сделки', dealId, map);
+ if (!targetRow) throw new Error('Сделка не найдена');
+
+ if (userId) {
+   const rowValues = sh.getRange(targetRow, 1, 1, headers.length).getValues()[0];
+   if (!canUserModifyDealRow(rowValues, map, userId)) {
+     throw new Error('Нет прав на удаление документов чужой сделки.');
+   }
+ }
+
+ const colIdx = map[config.colName.toLowerCase()];
+ if (colIdx !== undefined) {
+   const url = sh.getRange(targetRow, colIdx + 1).getValue();
+   if (url && String(url).includes('drive.google.com')) {
+     try {
+       const id = String(url).match(/[-\w]{25,}/);
+       if (id) DriveApp.getFileById(id[0]).setTrashed(true);
+     } catch(e) { }
+   }
+   sh.getRange(targetRow, colIdx + 1).setValue('');
+ }
+ return { success: true };
+} catch (e) {
+ return { success: false, error: e.message };
+} finally {
+ SCRIPT_LOCK.releaseLock();
+}
+}
+
+function sumToString(sum) {
+if (isNaN(sum) || sum === null) return "ноль рублей 00 копеек";
+const roubles = Math.floor(sum);
+const kopecks = Math.round((sum - roubles) * 100);
+const roublesText = numberToText(roubles, 'm');
+const kopecksText = (kopecks < 10 ? '0' : '') + kopecks;
+let roublesSuffix = "рублей";
+const mod10 = roubles % 10;
+const mod100 = roubles % 100;
+if (mod10 === 1 && mod100 !== 11) roublesSuffix = "рубль";
+else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) roublesSuffix = "рубля";
+return `${capitalizeFirstLetter(roublesText)} ${roublesSuffix}, ${kopecksText} копеек`;
+}
+
+function capitalizeFirstLetter(string) {
+return string.charAt(0).toUpperCase() + string.slice(1);
+}
+
+function numberToText(num, gender) {
+if (num === 0) return "ноль";
+const words =[];
+const definitions = [[2, 1, "тысяча", "тысячи", "тысяч"],[1, 0, "миллион", "миллиона", "миллионов"],[0, 0, "миллиард", "миллиарда", "миллиардов"]
+];
+let sections =[];
+let temp = num;
+while (temp > 0) {
+ sections.push(temp % 1000);
+ temp = Math.floor(temp / 1000);
+}
+for (let i = sections.length - 1; i >= 0; i--) {
+ const n = sections[i];
+ if (n === 0) continue;
+ let sectionGender = gender;
+ let definition = null;
+ if (i > 0) {
+   if (i === 1) { 
+     sectionGender = 'f';
+     definition = definitions[0];
+   } else if (i === 2) { 
+     sectionGender = 'm';
+     definition = definitions[1];
+   }
+ }
+ const text = triadToText(n, sectionGender);
+ words.push(text);
+ if (definition) {
+   const mod10 = n % 10;
+   const mod100 = n % 100;
+   let suffix = definition[4];
+   if (mod10 === 1 && mod100 !== 11) suffix = definition[2];
+   else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) suffix = definition[3];
+   words.push(suffix);
+ }
+}
+return words.join(' ');
+}
+
+function triadToText(n, gender) {
+const hundreds =["", "сто", "двести", "триста", "четыреста", "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот"];
+const tens =["", "десять", "двадцать", "тридцать", "сорок", "пятьдесят", "шестьдесят", "семьдесят", "восемьдесят", "девяносто"];
+const onesM =["", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять"];
+const onesF =["", "одна", "две", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять"];
+const teens =["десять", "одиннадцать", "двенадцать", "тринадцать", "четырнадцать", "пятнадцать", "шестнадцать", "семнадцать", "восемнадцать", "девятнадцать"];
+
+const h = Math.floor(n / 100);
+const t = Math.floor((n % 100) / 10);
+const o = n % 10;
+const parts =[];
+if (h > 0) parts.push(hundreds[h]);
+if (t === 1) {
+ parts.push(teens[o]);
+} else {
+ if (t > 0) parts.push(tens[t]);
+ if (o > 0) {
+   parts.push(gender === 'f' ? onesF[o] : onesM[o]);
+ }
+}
+return parts.join(' ');
+}
+
+/* ----------------- ИСТОРИЯ (LOGGING) ----------------- */
+function logHistory(type, id, userId, action, extraData) {
+try {
+ let sheetNames, sheetKey;
+ if (type === 'deal') {
+   sheetNames = SHEET_NAMES.HIST_DEALS;
+   sheetKey = 'histDealsSheet';
+ } else {
+   sheetNames = SHEET_NAMES.HIST_KEYS;
+   sheetKey = 'histKeysSheet';
+ }
+ let sh = getCachedSheet(sheetKey, sheetNames);
+ if (!sh) {
+   const ss = SpreadsheetApp.getActiveSpreadsheet();
+   sh = ss.insertSheet(sheetNames[0]);
+   if (type === 'deal') {
+     sh.appendRow(['ID сделки', 'ID пользователя', 'Дата и время', 'Действия']);
+   } else {
+     sh.appendRow(['ID продажи', 'ID пользователя', 'Дата и время', 'Действия']);
+   }
+   _EXEC_SHEETS[sheetKey] = sh;
+ }
+ const rowData = [id, userId, new Date(), action];
+ const lastCol = sh.getLastColumn();
+ if (extraData && lastCol > 4) {
+   const { headers } = getCachedHeaders(sh);
+   for (let c = 4; c < headers.length; c++) {
+     const hNorm = String(headers[c] || '').trim().toLowerCase();
+     rowData.push(hNorm ? findKeyHistoryFieldValue(extraData, hNorm) : '');
+   }
+ }
+ sh.appendRow(rowData);
+} catch (e) {
+ Logger.log('History Log Error: ' + e.message);
+}
+}
+
+function findKeyHistoryFieldValue(extraData, headerLower) {
+if (!extraData || !headerLower) return '';
+for (const k in extraData) {
+ if (String(k || '').trim().toLowerCase() === headerLower) {
+   return extraData[k];
+ }
+}
+const aliasGroups = [
+ ['адрес'],
+ ['количество', 'кол-во', 'qty'],
+ ['сумма', 'итого', 'total', 'sum'],
+ ['дата продажи', 'дата'],
+ ['тип ключа', 'ключ'],
+ ['цена', 'price', 'стоимость']
+];
+for (const group of aliasGroups) {
+ if (group.includes(headerLower)) {
+   for (const alias of group) {
+     for (const k in extraData) {
+       if (String(k || '').trim().toLowerCase() === alias) {
+         return extraData[k];
+       }
+     }
+   }
+ }
+}
+return '';
+}
+
+function formatHistoryFieldValue(val) {
+if (val === null || val === undefined) return '';
+if (val instanceof Date) {
+ return Utilities.formatDate(val, SCRIPT_TZ, 'dd.MM.yyyy');
+}
+const str = Array.isArray(val) ? val.join(', ') : String(val).trim();
+if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+ const p = str.split('-');
+ return `${p[2]}.${p[1]}.${p[0]}`;
+}
+return str;
+}
+
+function buildKeySaleHistoryDetails(headers, newRow, obj) {
+const details = [];
+const extraData = {};
+const addedKeysLower = new Set();
+const skipKeys = new Set(['id продажи', 'userid', '__rownum']);
+const requiredKeyFieldHints = ['адрес', 'кол-во', 'количество', 'qty', 'сумма', 'итого', 'total', 'sum', 'дата продажи'];
+
+(headers || []).forEach(h => {
+ const headerName = String(h || '').trim();
+ const keyLow = headerName.toLowerCase();
+ if (!headerName || skipKeys.has(keyLow) || addedKeysLower.has(keyLow)) return;
+
+ let rawVal = newRow ? newRow[h] : undefined;
+ if (rawVal === undefined || rawVal === null || rawVal === '') {
+   rawVal = findValueInObject(obj, keyLow);
+ }
+
+ const formatted = formatHistoryFieldValue(rawVal);
+ const isRequiredHint = requiredKeyFieldHints.includes(keyLow);
+
+ if (formatted !== '') {
+   details.push(`${headerName}: ${formatted}`);
+   extraData[headerName] = formatted;
+   addedKeysLower.add(keyLow);
+ } else if (isRequiredHint) {
+   details.push(`${headerName}: —`);
+   extraData[headerName] = '';
+   addedKeysLower.add(keyLow);
+ }
+});
+
+if (obj && typeof obj === 'object') {
+ Object.keys(obj).forEach(k => {
+   const keyName = String(k || '').trim();
+   const keyLow = keyName.toLowerCase();
+   if (!keyName || skipKeys.has(keyLow) || addedKeysLower.has(keyLow)) return;
+
+   const formatted = formatHistoryFieldValue(obj[k]);
+   if (formatted !== '') {
+     details.push(`${keyName}: ${formatted}`);
+     extraData[keyName] = formatted;
+     addedKeysLower.add(keyLow);
+   }
+ });
+}
+
+return {
+ text: details.join('; '),
+ extraData: extraData
+};
+}
+
+function logView(type, id, userId) {
+if(id && userId) {
+ logHistory(type, id, userId, 'Просмотр карточки');
+}
+}
+
+function logCalculatorAction(dealId, userId) {
+    if(!dealId) return {success: false};
+    logHistory('deal', dealId, userId || 'system', 'Использован калькулятор расчета');
+    return {success: true};
+}
+
+function getHistory(type, id) {
+let sheetNames, sheetKey;
+if (type === 'deal') {
+ sheetNames = SHEET_NAMES.HIST_DEALS;
+ sheetKey = 'histDealsSheet';
+} else {
+ sheetNames = SHEET_NAMES.HIST_KEYS;
+ sheetKey = 'histKeysSheet';
+}
+const sh = getCachedSheet(sheetKey, sheetNames);
+if (!sh) return { success: true, history:[] };
+const lastRow = sh.getLastRow();
+if (lastRow < 2) return { success: true, history:[] };
+const userSh = getCachedSheet('userSheet', SHEET_NAMES.USERS,['пользователи']);
+let userMap = {};
+if (userSh) {
+ const uData = userSh.getDataRange().getValues();
+ for(let i=1; i<uData.length; i++) {
+   if (uData[i][7]) userMap[uData[i][7]] = uData[i][1];
+ }
+}
+const data = sh.getRange(2, 1, lastRow - 1, 4).getValues();
+const history =[];
+for (let i = 0; i < data.length; i++) {
+ if (String(data[i][0]) === String(id)) {
+   const uId = data[i][1];
+   history.push({
+     userFio: userMap[uId] || 'Неизвестный (' + uId + ')',
+     date: formatDateTime(data[i][2]),
+     action: data[i][3]
+   });
+ }
+}
+return { success: true, history: history.reverse() };
+}
+
+function getUserActivityStats(requestingUser, filters) {
+if (!requestingUser) return { success: false, error: 'Нет доступа' };
+const role = requestingUser.role;
+const dept = requestingUser.department;
+if (role !== 'Администратор' && role !== 'Руководитель') {
+ return { success: false, error: 'Доступ запрещен' };
+}
+
+const fFrom = (filters && filters.dateFrom) ? parseDateForFilter(filters.dateFrom) : null;
+const fTo = (filters && filters.dateTo) ? parseDateForFilter(filters.dateTo) : null;
+
+const userSh = getCachedSheet('userSheet', SHEET_NAMES.USERS,['пользователи']);
+if (!userSh) return { success: false, error: 'База пользователей не найдена' };
+const uData = userSh.getDataRange().getValues();
+const statsMap = {};
+for (let i = 1; i < uData.length; i++) {
+ const uId = String(uData[i][7]);
+ const uFio = uData[i][1];
+ const uDept = uData[i][3];
+ const uRole = uData[i][6];
+ if (role === 'Руководитель' && uDept !== dept) continue;
+ if (uId) {
+   statsMap[uId] = {
+     fio: uFio,
+     department: uDept,
+     role: uRole,
+     dealActions: 0,
+     keyActions: 0,
+     docActions: 0,
+     calcActions: 0
+   };
+ }
+}
+
+const hDealSh = getCachedSheet('histDealsSheet', SHEET_NAMES.HIST_DEALS);
+if (hDealSh && hDealSh.getLastRow() > 1) {
+ const hData = hDealSh.getRange(2, 2, hDealSh.getLastRow() - 1, 3).getValues();
+ for (let i = 0; i < hData.length; i++) {
+   const uid = String(hData[i][0]);
+   const actionDate = hData[i][1];
+   const action = String(hData[i][2] || '');
+
+   if (action === 'Просмотр карточки') continue;
+
+   if (fFrom || fTo) {
+       const t = new Date(actionDate).getTime();
+       if (fFrom && t < fFrom) continue;
+       if (fTo && t > (fTo + 86400000)) continue; 
+   }
+
+   if (statsMap[uid]) {
+       if (action.includes('Сгенерирован документ')) {
+           statsMap[uid].docActions++;
+       } else if (action.includes('Использован калькулятор')) {
+           statsMap[uid].calcActions++;
+       } else {
+           statsMap[uid].dealActions++;
+       }
+   }
+ }
+}
+
+const hKeySh = getCachedSheet('histKeysSheet', SHEET_NAMES.HIST_KEYS);
+if (hKeySh && hKeySh.getLastRow() > 1) {
+ const hData = hKeySh.getRange(2, 2, hKeySh.getLastRow() - 1, 3).getValues();
+ for (let i = 0; i < hData.length; i++) {
+   const uid = String(hData[i][0]);
+   const actionDate = hData[i][1];
+   const action = String(hData[i][2] || '');
+
+   if (action === 'Просмотр карточки') continue;
+
+   if (fFrom || fTo) {
+       const t = new Date(actionDate).getTime();
+       if (fFrom && t < fFrom) continue;
+       if (fTo && t > (fTo + 86400000)) continue;
+   }
+
+   if (statsMap[uid]) statsMap[uid].keyActions++;
+ }
+}
+
+const result = Object.values(statsMap).sort((a, b) => (b.dealActions + b.keyActions + b.docActions + b.calcActions) - (a.dealActions + a.keyActions + a.docActions + a.calcActions));
+return { success: true, stats: result };
+}
+
+function formatDateTime(date) {
+if (!date) return '';
+return Utilities.formatDate(new Date(date), SCRIPT_TZ, 'dd.MM.yyyy HH:mm');
+}
+
+/* ----------------- АВТОРИЗАЦИЯ И ПРАВА ДОСТУПА ----------------- */
+function loginUser(login, password) {
+  try {
+    const sh = getCachedSheet('userSheet', SHEET_NAMES.USERS,['пользователи']);
+    if (!sh) throw new Error('Лист "Список пользователей" не найден.');
+    
+    const data = sh.getDataRange().getValues();
+    if (data.length < 2) throw new Error('Список пользователей пуст.');
+    
+    const headers = data[0].map(h => String(h).toLowerCase().trim());
+    const emailIdx = headers.findIndex(h => h === 'почта' || h === 'e-mail' || h === 'email');
+    const awardsIdx = headers.findIndex(h => h === 'награды');
+    let accessIdx = headers.findIndex(h => h === 'доступы' || h === 'access');
+    
+    if (accessIdx === -1) {
+      accessIdx = headers.length;
+      sh.getRange(1, accessIdx + 1).setValue('Доступы');
+    }
+
+    let userFound = null;
+    let rowIndex = -1;
+    
+    for (let i = 1; i < data.length; i++) {
+      const rLogin = String(data[i][4]).trim(); 
+      const rPass = String(data[i][5]).trim();  
+      
+      if (rLogin.toLowerCase() === String(login).toLowerCase().trim() && rPass === String(password).trim()) {
+        const userAccessStr = (accessIdx >= 0 && data[i][accessIdx]) ? String(data[i][accessIdx]).trim() : 'my-space,deals,sales,keys,vpp';
+        
+        userFound = {
+          city: data[i][0],
+          fio: data[i][1],
+          position: data[i][2],
+          department: data[i][3],
+          role: data[i][6],
+          id: data[i][7],
+          email: emailIdx >= 0 ? String(data[i][emailIdx]).trim() : '',
+          awards: awardsIdx >= 0 ? String(data[i][awardsIdx]).trim() : '',
+          access: userAccessStr
+        };
+        rowIndex = i + 1;
+        break;
+      }
+    }
+    
+    if (userFound) {
+      const countCell = sh.getRange(rowIndex, 9);
+      const dateCell = sh.getRange(rowIndex, 10);
+      let currentCount = parseInt(countCell.getValue()) || 0;
+      countCell.setValue(currentCount + 1);
+      dateCell.setValue(new Date());
+      return { success: true, user: userFound };
+    } else {
+      return { success: false, error: 'Неверный логин или пароль' };
+    }
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+}
+
+/* --- СОХРАНЕНИЕ ПОЧТЫ СОТРУДНИКА --- */
+function saveUserEmail(userId, email) {
+  try {
+    SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+    const sh = getCachedSheet('userSheet', SHEET_NAMES.USERS, ['пользователи']);
+    if (!sh) throw new Error('Лист "Список пользователей" не найден.');
+
+    const data = sh.getDataRange().getValues();
+    const headers = data[0].map(h => String(h).toLowerCase().trim());
+
+    let emailIdx = headers.findIndex(h => h === 'почта' || h === 'e-mail' || h === 'email');
+    
+    if (emailIdx === -1) {
+      emailIdx = headers.length;
+      sh.getRange(1, emailIdx + 1).setValue('Почта');
+    }
+
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][7]).trim() === String(userId).trim()) { 
+        sh.getRange(i + 1, emailIdx + 1).setValue(email);
+        return { success: true };
+      }
+    }
+    
+    return { success: false, error: 'Пользователь не найден' };
+  } catch (e) {
+    return { success: false, error: e.message };
+  } finally {
+    SCRIPT_LOCK.releaseLock();
+  }
+}
+
+/* --- УПРАВЛЕНИЕ ПОЛЬЗОВАТЕЛЯМИ (АДМИН) --- */
+function getUsersAccessList() {
+  try {
+    const sh = getCachedSheet('userSheet', SHEET_NAMES.USERS, ['пользователи']);
+    if (!sh) throw new Error('Лист "Список пользователей" не найден.');
+    
+    const data = sh.getDataRange().getValues();
+    if (data.length < 2) return { success: true, users: [] };
+    
+    const headers = data[0].map(h => String(h).toLowerCase().trim());
+    let accessIdx = headers.findIndex(h => h === 'доступы' || h === 'access');
+    
+    const usersList = [];
+    for (let i = 1; i < data.length; i++) {
+      const uId = data[i][7];
+      if (!uId) continue;
+      usersList.push({
+        id: uId,
+        fio: data[i][1],
+        role: data[i][6],
+        access: (accessIdx >= 0 && data[i][accessIdx]) ? String(data[i][accessIdx]).trim() : 'my-space,deals,sales,keys,vpp'
+      });
+    }
+    return { success: true, users: usersList };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+}
+
+function updateUserAccessServer(userId, accessStr) {
+  try {
+    SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+    const sh = getCachedSheet('userSheet', SHEET_NAMES.USERS, ['пользователи']);
+    if (!sh) throw new Error('Лист "Список пользователей" не найден.');
+    
+    const data = sh.getDataRange().getValues();
+    const headers = data[0].map(h => String(h).toLowerCase().trim());
+    let accessIdx = headers.findIndex(h => h === 'доступы' || h === 'access');
+    
+    if (accessIdx === -1) {
+      accessIdx = headers.length;
+      sh.getRange(1, accessIdx + 1).setValue('Доступы');
+    }
+
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][7]).trim() === String(userId).trim()) {
+        sh.getRange(i + 1, accessIdx + 1).setValue(accessStr);
+        return { success: true };
+      }
+    }
+    return { success: false, error: 'Пользователь не найден' };
+  } catch (e) {
+    return { success: false, error: e.message };
+  } finally {
+    SCRIPT_LOCK.releaseLock();
+  }
+}
+
+/* ----------------- ПЛАНЫ ----------------- */
+function getPlans() {
+const sh = getCachedSheet('plansSheet', SHEET_NAMES.PLANS,['план']);
+if (!sh) return { success: true, plans:[] };
+const lastRow = sh.getLastRow();
+if (lastRow < 2) return { success: true, plans:[] };
+const data = sh.getRange(2, 1, lastRow - 1, 6).getValues();
+const plans = data.map(r => ({
+ date: formatValue(r[0]),
+ fio: String(r[1]).trim(),
+ amount: parseFloat(r[2]) || 0,
+ department: String(r[5] || '').trim()
+}));
+return { success: true, plans: plans };
+}
+
+/* ----------------- СДЕЛКИ (И ФУНКЦИЯ ДЛЯ ПРОДАЖ) ----------------- */
+function getInitialData() {
+const sh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN,['все обращения']);
+if (!sh) return { success: false, error: 'Лист "Все обращения" не найден.' };
+const { headers } = getCachedHeaders(sh);
+const options = getDynamicOptions();
+const ratings = getRatingsData();
+
+const addressesRes = getAddressList();
+const addresses = addressesRes.success ? addressesRes.addresses :[];
+
+const salesSh = getCachedSheet('salesSheet',[TARGET_SHEET_SALES, 'Продажи']);
+const salesHeaders = salesSh ? getCachedHeaders(salesSh).headers : [];
+
+return { success: true, headers: headers, salesHeaders: salesHeaders, options: options, ratings: ratings, addresses: addresses };
+}
+
+/* ----------------- РЕЙТИНГ ----------------- */
+function getRatingsData() {
+const sh = getCachedSheet('ratingSheet', SHEET_NAMES.RATINGS);
+if (!sh) return[];
+const lastRow = sh.getLastRow();
+if (lastRow < 2) return[];
+
+const { headers, map } = getCachedHeaders(sh);
+const cityIdx = map['город'];
+const deptIdx = map['подразделение'];
+const fioIdx = map['фио ответственного менеджера'];
+const sumIdx = map['общая сумма выручки'];
+const rankIdx = map['номер в рейтинге'];
+
+if (fioIdx === undefined || sumIdx === undefined) return[];
+
+const data = sh.getRange(2, 1, lastRow - 1, headers.length).getValues();
+return data.map(r => ({
+ city: cityIdx !== undefined ? r[cityIdx] : '',
+ dept: deptIdx !== undefined ? r[deptIdx] : '',
+ fio: r[fioIdx],
+ revenue: parseFloat(r[sumIdx]) || 0,
+ rank: parseInt(r[rankIdx]) || 0
+})).sort((a,b) => a.rank - b.rank);
+}
+
+function getDealsPaged(page, pageSize, search, filters) {
+const sh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN,['все обращения']);
+if (!sh) return { success: false, error: 'Лист "Все обращения" не найден.' };
+const { headers, map } = getCachedHeaders(sh);
+if (headers.length === 0) return { success: true, rows:[], hasMore: false };
+const numRows = sh.getLastRow();
+if (numRows <= 1) return { success: true, rows:[], hasMore: false };
+
+const vals = sh.getRange(2, 1, numRows - 1, headers.length).getValues();
+const dateConnectIdx = map['дата подключения'];
+const statusIdx = map['статус заявки'];
+let filteredData =[];
+const searchTerm = search ? search.toString().toLowerCase().trim() : "";
+const filterFrom = (filters && filters.dateFrom) ? parseDateForFilter(filters.dateFrom) : null;
+const filterTo = (filters && filters.dateTo) ? parseDateForFilter(filters.dateTo) : null;
+const filterStatus = (filters && filters.status) ? String(filters.status).toLowerCase().trim() : null;
+const excludeStatus = (filters && filters.excludeStatus) ? String(filters.excludeStatus).toLowerCase().trim() : null;
+const maxRows = (pageSize && parseInt(pageSize, 10) > 0) ? parseInt(pageSize, 10) : vals.length;
+
+for (let r = vals.length - 1; r >= 0; r--) {
+ const row = vals[r];
+ if (statusIdx !== undefined) {
+   const currentStatus = String(row[statusIdx] || "").toLowerCase().trim();
+   if (filterStatus && currentStatus !== filterStatus) continue;
+   if (excludeStatus && currentStatus === excludeStatus) continue;
+ }
+
+ if ((filterFrom || filterTo) && dateConnectIdx !== undefined) {
+   const rowDateVal = row[dateConnectIdx];
+   if (rowDateVal instanceof Date) {
+     const rowDateCheck = new Date(rowDateVal.getFullYear(), rowDateVal.getMonth(), rowDateVal.getDate()).getTime();
+     if (filterFrom && rowDateCheck < filterFrom) continue;
+     if (filterTo && rowDateCheck > filterTo) continue;
+   } else {
+     continue;
+   }
+ }
+
+ if (searchTerm) {
+   const rowStr = row.join(" ").toLowerCase();
+   if (!rowStr.includes(searchTerm)) continue;
+ }
+ const rowObj = {};
+ for (let c = 0; c < headers.length; c++) rowObj[headers[c]] = formatValue(row[c]);
+ rowObj.__rowNum = r + 2; 
+ filteredData.push(rowObj);
+ if (filteredData.length >= maxRows) break;
+}
+return {
+ success: true,
+ rows: filteredData, 
+ hasMore: false,     
+ total: filteredData.length
+};
+}
+
+/* ----------------- АРХИВ И МАССОВЫЕ ДЕЙСТВИЯ ----------------- */
+function searchArchiveDeals(search) {
+const sh = getCachedSheet('archiveSheet', SHEET_NAMES.ARCHIVE,['архив']);
+if (!sh) return { success: false, error: 'Лист "Архив" не найден.' };
+const { headers } = getCachedHeaders(sh);
+if (headers.length === 0) return { success: true, rows:[] };
+const numRows = sh.getLastRow();
+if (numRows <= 1) return { success: true, rows:[] };
+
+const vals = sh.getRange(2, 1, numRows - 1, headers.length).getValues();
+let filteredData =[];
+const searchTerm = search ? search.toString().toLowerCase().trim() : "";
+
+if (!searchTerm) return { success: true, rows:[] };
+
+for (let r = vals.length - 1; r >= 0; r--) {
+ const row = vals[r];
+ const rowStr = row.join(" ").toLowerCase();
+ if (!rowStr.includes(searchTerm)) continue;
+
+ const rowObj = {};
+ for (let c = 0; c < headers.length; c++) {
+   rowObj[headers[c]] = formatValue(row[c]);
+ }
+ rowObj.__rowNum = r + 2;
+ rowObj.isArchived = true; 
+ filteredData.push(rowObj);
+}
+
+return { success: true, rows: filteredData };
+}
+
+function searchArchiveSales(search) {
+  const sh = getCachedSheet('archiveSalesSheet', SHEET_NAMES.ARCHIVE_SALES,['архив продаж']);
+  if (!sh) return { success: false, error: 'Лист "Архив продаж" не найден.' };
+  
+  const { headers, map } = getCachedHeaders(sh);
+  if (headers.length === 0) return { success: true, rows:[] };
+  
+  const numRows = sh.getLastRow();
+  if (numRows <= 1) return { success: true, rows:[] };
+
+  const vals = sh.getRange(2, 1, numRows - 1, headers.length).getValues();
+  let filteredData =[];
+  const searchTerm = search ? search.toString().toLowerCase().trim() : "";
+
+  if (!searchTerm) return { success: true, rows:[] };
+
+  const idNixIdx = map["id никс"];
+
+  for (let r = vals.length - 1; r >= 0; r--) {
+    const row = vals[r];
+    const rowStr = row.join(" ").toLowerCase();
+    if (!rowStr.includes(searchTerm)) continue;
+
+    const rowObj = {};
+    for (let c = 0; c < headers.length; c++) {
+      rowObj[headers[c]] = formatValue(row[c]);
+    }
+    
+    if (idNixIdx !== undefined) {
+      rowObj["ID сделки"] = formatValue(row[idNixIdx]);
+    }
+    
+    rowObj.__rowNum = r + 2;
+    rowObj.isArchived = true;
+    filteredData.push(rowObj);
+  }
+
+  return { success: true, rows: filteredData };
+}
+
+function restoreDealFromArchive(dealId, userId) {
+  try {
+    SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+    
+    const archSh = getCachedSheet('archiveSheet', SHEET_NAMES.ARCHIVE, ['архив']);
+    const mainSh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN, ['все обращения']);
+    if (!mainSh || !archSh) throw new Error('Лист "Все обращения" или "Архив" не найден.');
+
+    const archHeadersRes = getCachedHeaders(archSh);
+    const archMap = archHeadersRes.map;
+
+    const idKey = 'id сделки';
+    if (archMap[idKey] === undefined) throw new Error('В Архиве не найден столбец "ID сделки".');
+
+    const archRowNum = findRowNumberById(archSh, idKey, dealId, archMap);
+    if (!archRowNum) throw new Error('Сделка не найдена в Архиве.');
+
+    const lastCol = archSh.getLastColumn();
+    const archRowValues = archSh.getRange(archRowNum, 1, 1, lastCol).getValues()[0];
+
+    if (userId && !canUserModifyDealRow(archRowValues, archMap, userId)) {
+      throw new Error('Нет прав на восстановление чужой сделки.');
+    }
+
+    if (mainSh.getMaxColumns() < lastCol) {
+      mainSh.insertColumnsAfter(mainSh.getMaxColumns(), lastCol - mainSh.getMaxColumns());
+    }
+
+    mainSh.appendRow(archRowValues);
+    SpreadsheetApp.flush();
+    
+    archSh.deleteRow(archRowNum);
+    
+    const uId = userId || 'system';
+    logHistory('deal', dealId, uId, 'Восстановление сделки из архива');
+
+    return { success: true, restoredId: dealId };
+  } catch (e) {
+    return { success: false, error: e.message };
+  } finally {
+    SCRIPT_LOCK.releaseLock();
+  }
+}
+
+function archiveDeal(rowNumLegacy, dealId, userId) {
+  try {
+    SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+    const mainSh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN,['все обращения']);
+    const archSh = getCachedSheet('archiveSheet', SHEET_NAMES.ARCHIVE,['архив']);
+    if (!mainSh || !archSh) throw new Error('Не найден лист обращений или архива.');
+
+    const mainHeadersRes = getCachedHeaders(mainSh);
+
+    let targetRow = parseInt(rowNumLegacy, 10);
+    if (dealId) {
+      const foundRow = findRowNumberById(mainSh, 'id сделки', dealId, mainHeadersRes.map);
+      if (foundRow) targetRow = foundRow;
+    }
+    if (!targetRow || targetRow <= 0) throw new Error('Сделка для отправки в архив не найдена.');
+
+    const lastCol = mainSh.getLastColumn();
+    const mainRowValues = mainSh.getRange(targetRow, 1, 1, lastCol).getValues()[0];
+
+    if (userId && !canUserModifyDealRow(mainRowValues, mainHeadersRes.map, userId)) {
+      throw new Error('Нет прав на архивацию чужой сделки.');
+    }
+
+    if (archSh.getMaxColumns() < lastCol) {
+      archSh.insertColumnsAfter(archSh.getMaxColumns(), lastCol - archSh.getMaxColumns());
+    }
+
+    archSh.appendRow(mainRowValues);
+    SpreadsheetApp.flush();
+    mainSh.deleteRow(targetRow);
+
+    logHistory('deal', dealId, userId || 'system', 'Сделка отправлена в архив');
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e.message };
+  } finally {
+    SCRIPT_LOCK.releaseLock();
+  }
+}
+
+function massUpdateDeals(selected, changes, userId) {
+  try {
+    SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+    const mainSh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN,['все обращения']);
+    if (!mainSh) throw new Error('Лист обращений не найден.');
+    
+    const headersConfigRes = ensureHeadersExist(mainSh, changes);
+    const { headers, map } = headersConfigRes;
+
+    let logChangesArr =[];
+    for (const[key, val] of Object.entries(changes)) {
+        logChangesArr.push(`${key}: ${val}`);
+    }
+    const logText = 'Массовое редактирование: ' + logChangesArr.join('; ');
+
+    for (let i = 0; i < selected.length; i++) {
+      const dealId = selected[i].dealId;
+      const rNum = findRowNumberById(mainSh, 'id сделки', dealId, map);
+      
+      if (rNum) {
+        if (userId) {
+          const rowValues = mainSh.getRange(rNum, 1, 1, headers.length).getValues()[0];
+          if (!canUserModifyDealRow(rowValues, map, userId)) continue;
+        }
+        for (const [key, val] of Object.entries(changes)) {
+          const colIdx = map[key.toLowerCase().trim()];
+          if (colIdx !== undefined) {
+            let finalVal = val;
+            if (key.toLowerCase().includes('дата')) {
+              finalVal = parseDateForWrite(val);
+            } else {
+              finalVal = parseValueForWrite(val);
+            }
+            mainSh.getRange(rNum, colIdx + 1).setValue(finalVal);
+          }
+        }
+        logHistory('deal', dealId, userId || 'system', logText);
+      }
+    }
+
+    SpreadsheetApp.flush();
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e.message };
+  } finally {
+    SCRIPT_LOCK.releaseLock();
+  }
+}
+
+function massArchiveDeals(selected, userId) {
+  try {
+    SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+    const mainSh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN, ['все обращения']);
+    const archSh = getCachedSheet('archiveSheet', SHEET_NAMES.ARCHIVE, ['архив']);
+    if (!mainSh || !archSh) throw new Error('Листы не найдены.');
+
+    const mainHeadersRes = getCachedHeaders(mainSh);
+    const lastCol = mainSh.getLastColumn();
+
+    let rowsToDelete = [];
+    let archiveRows =[];
+
+    for (let i = 0; i < selected.length; i++) {
+      const dealId = selected[i].dealId;
+      const rNum = findRowNumberById(mainSh, 'id сделки', dealId, mainHeadersRes.map);
+      if (rNum) {
+        const rowValues = mainSh.getRange(rNum, 1, 1, lastCol).getValues()[0];
+        if (userId && !canUserModifyDealRow(rowValues, mainHeadersRes.map, userId)) continue;
+        archiveRows.push(rowValues);
+        rowsToDelete.push({ row: rNum, id: dealId });
+      }
+    }
+
+    if (archiveRows.length > 0) {
+      if (archSh.getMaxColumns() < lastCol) {
+        archSh.insertColumnsAfter(archSh.getMaxColumns(), lastCol - archSh.getMaxColumns());
+      }
+      
+      archSh.getRange(archSh.getLastRow() + 1, 1, archiveRows.length, archiveRows[0].length).setValues(archiveRows);
+      SpreadsheetApp.flush();
+
+      rowsToDelete.sort((a, b) => b.row - a.row);
+      rowsToDelete.forEach(item => {
+        mainSh.deleteRow(item.row);
+        logHistory('deal', item.id, userId || 'system', 'Сделка отправлена в архив (массово)');
+      });
+    }
+
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e.message };
+  } finally {
+    SCRIPT_LOCK.releaseLock();
+  }
+}
+
+function massDeleteDeals(selected, userId) {
+  try {
+    SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+    const mainSh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN, ['все обращения']);
+    if (!mainSh) throw new Error('Лист обращений не найден.');
+    const { headers, map } = getCachedHeaders(mainSh);
+
+    let rowsToDelete =[];
+    for (let i = 0; i < selected.length; i++) {
+      const dealId = selected[i].dealId;
+      const rNum = findRowNumberById(mainSh, 'id сделки', dealId, map);
+      if (rNum) {
+        if (userId) {
+          const rowValues = mainSh.getRange(rNum, 1, 1, headers.length).getValues()[0];
+          if (!canUserModifyDealRow(rowValues, map, userId)) continue;
+        }
+        rowsToDelete.push({ row: rNum, id: dealId });
+      }
+    }
+
+    rowsToDelete.sort((a, b) => b.row - a.row);
+    rowsToDelete.forEach(item => {
+      mainSh.deleteRow(item.row);
+      logHistory('deal', item.id, userId || 'system', 'Удаление сделки (массово)');
+    });
+
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e.message };
+  } finally {
+    SCRIPT_LOCK.releaseLock();
+  }
+}
+
+function parseDateForFilter(dateStr) {
+if (!dateStr) return null;
+const parts = String(dateStr).split('T')[0].split('-');
+if (parts.length !== 3) return null;
+return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10)).getTime();
+}
+
+function getAllRows() {
+const sh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN, ['все обращения']);
+if (!sh) return { success: false, error: 'Лист "Все обращения" не найден.' };
+const { headers } = getCachedHeaders(sh);
+if (headers.length === 0) return { success: true, rows:[] };
+const numRows = sh.getLastRow();
+if (numRows <= 1) return { success: true, rows:[] };
+
+const vals = sh.getRange(2, 1, numRows - 1, headers.length).getValues();
+const rows =[];
+for (let r = vals.length - 1; r >= 0; r--) {
+ const rowObj = {};
+ for (let c = 0; c < headers.length; c++) {
+   rowObj[headers[c]] = formatValue(vals[r][c]);
+ }
+ rowObj.__rowNum = r + 2;
+ rows.push(rowObj);
+}
+return { success: true, rows: rows };
+}
+
+function getAllSalesRows() {
+const sh = getCachedSheet('salesSheet',[TARGET_SHEET_SALES, 'Продажи']);
+if (!sh) return { success: false, error: `Лист "${TARGET_SHEET_SALES}" не найден.` };
+const { headers, map } = getCachedHeaders(sh);
+if (headers.length === 0) return { success: true, rows:[], headers: [] };
+const numRows = sh.getLastRow();
+if (numRows <= 1) return { success: true, rows:[], headers: headers };
+
+const vals = sh.getRange(2, 1, numRows - 1, headers.length).getValues();
+const rows =[];
+const idNixIdx = map["id никс"];
+
+for (let r = 0; r < vals.length; r++) {
+ const rowObj = {};
+ for (let c = 0; c < headers.length; c++) {
+   rowObj[headers[c]] = formatValue(vals[r][c]);
+ }
+ if (idNixIdx !== undefined) {
+   rowObj["ID сделки"] = formatValue(vals[r][idNixIdx]);
+ }
+ rowObj.__rowNum = r + 2;
+ rows.push(rowObj);
+}
+return { success: true, rows: rows.reverse(), headers: headers };
+}
+
+function addClient(obj) {
+try {
+ SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+ const sh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN,['все обращения']);
+ if (!sh) throw new Error('Лист обращений не найден');
+ 
+ const headersConfigRes = ensureHeadersExist(sh, obj);
+ const { headers } = headersConfigRes;
+ if (headers.length === 0) throw new Error('В листе отсутствуют заголовки');
+
+ const idKey = headers.find(h => String(h || '').trim().toLowerCase() === 'id сделки');
+ const existingId = idKey ? findValueInObject(obj, 'id сделки') : '';
+ const finalId = (existingId && String(existingId).trim() !== '') ? String(existingId).trim() : generateUniqueId('deal_');
+ if (idKey) {
+   obj['id сделки'] = finalId;
+   obj[idKey] = finalId;
+ }
+
+ const rowArr = headers.map(h => {
+   const key = String(h || '').trim().toLowerCase();
+   const val = findValueInObject(obj, key);
+   if (key.includes('дата')) {
+     return parseDateForWrite(val);
+   }
+   return parseValueForWrite(val);
+ });
+
+ const newRowNum = Math.max(sh.getLastRow() + 1, 2);
+ if (newRowNum > sh.getMaxRows()) {
+   sh.insertRowAfter(sh.getMaxRows());
+ }
+ sh.getRange(newRowNum, 1, 1, rowArr.length).setValues([rowArr]);
+ SpreadsheetApp.flush();
+
+ const newRow = {};
+ headers.forEach((h, i) => newRow[h] = formatValue(rowArr[i]));
+ newRow.__rowNum = newRowNum;
+ newRow.isArchived = false;
+
+ const userId = findValueInObject(obj, 'userid') || 'system';
+ logHistory('deal', finalId, userId, 'Создание новой сделки');
+
+ return { success: true, newRow: newRow, createdId: finalId, rowNum: newRowNum };
+} catch (e) {
+ return { success: false, error: e.message };
+} finally {
+ SCRIPT_LOCK.releaseLock();
+}
+}
+
+function updateClient(rowNumLegacy, obj) {
+try {
+ SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+ const sh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN, ['все обращения']);
+ if (!sh) throw new Error('Лист обращений не найден');
+ 
+ const headersConfigRes = ensureHeadersExist(sh, obj);
+ const { headers, map } = headersConfigRes;
+
+ const idKey = headers.find(h => String(h || '').trim().toLowerCase() === 'id сделки');
+ let targetRowNum = null;
+ let dealId = null;
+ if (idKey) {
+   const idVal = findValueInObject(obj, idKey.toLowerCase());
+   if (idVal) {
+     targetRowNum = findRowNumberById(sh, 'id сделки', idVal, map);
+     dealId = idVal;
+   }
+ }
+ if (!targetRowNum) {
+   const rn = parseInt(rowNumLegacy, 10);
+   if (rn && rn > 0) targetRowNum = rn;
+   if (!dealId && idKey && targetRowNum) {
+     dealId = sh.getRange(targetRowNum, map[idKey.toLowerCase()] + 1).getValue();
+   }
+ }
+ if (!targetRowNum) throw new Error('Не удалось определить строку для обновления.');
+
+ const oldRange = sh.getRange(targetRowNum, 1, 1, headers.length);
+ const oldValues = oldRange.getValues()[0];
+
+ const userId = findValueInObject(obj, 'userid') || 'system';
+ if (!canUserModifyDealRow(oldValues, map, userId)) {
+   throw new Error('Нет прав на редактирование чужой сделки.');
+ }
+
+ let changesList =[];
+ const rowArr = headers.map((h, i) => {
+   const key = String(h || '').trim().toLowerCase();
+   if (key === 'id сделки') {
+     return oldValues[i];
+   }
+   if (key.includes('doclink')) {
+     return oldValues[i];
+   }
+   
+   const val = findValueInObject(obj, key);
+   if (val === undefined) {
+       return oldValues[i];
+   }
+   
+   const parsedVal = key.includes('дата') ? parseDateForWrite(val) : parseValueForWrite(val);
+   if (key !== 'id сделки' && key !== 'userid' && key !== '__rownum') {
+     const oldStr = formatValue(oldValues[i]).toString();
+     const newStr = formatValue(parsedVal).toString();
+     if (oldStr !== newStr) {
+       changesList.push(`${h}: ${newStr}`);
+     }
+   }
+   return parsedVal;
+ });
+
+ oldRange.setValues([rowArr]);
+ SpreadsheetApp.flush();
+
+ const updatedRow = {};
+ headers.forEach((h, i) => updatedRow[h] = formatValue(rowArr[i]));
+ updatedRow.__rowNum = targetRowNum;
+
+ let logText = '';
+ if (changesList.length > 0) {
+   const changesStr = changesList.join('; ');
+   logText = 'Изменены поля: ' + (changesStr.length > 200 ? changesStr.substring(0, 200) + '...' : changesStr);
+ } else {
+   logText = 'Сохранение данных (без изменений)';
+ }
+ if (dealId) logHistory('deal', dealId, userId, logText);
+
+ return { success: true, updatedRow: updatedRow };
+} catch (e) {
+ return { success: false, error: e.message };
+} finally {
+ SCRIPT_LOCK.releaseLock();
+}
+}
+
+function deleteClient(rowNumLegacy, objId, userId) {
+try {
+ SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+ const sh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN,['все обращения']);
+ const { headers, map } = getCachedHeaders(sh);
+ let targetRowNum = parseInt(rowNumLegacy, 10);
+ if (objId) {
+   const foundRow = findRowNumberById(sh, 'id сделки', objId, map);
+   if (foundRow) targetRowNum = foundRow;
+ }
+ if (!targetRowNum || targetRowNum <= 0) throw new Error('Неверный номер строки.');
+
+ if (userId) {
+   const rowValues = sh.getRange(targetRowNum, 1, 1, headers.length).getValues()[0];
+   if (!canUserModifyDealRow(rowValues, map, userId)) {
+     throw new Error('Нет прав на удаление чужой сделки.');
+   }
+ }
+
+ if (objId) {
+   logHistory('deal', objId, userId || 'system', 'Удаление сделки');
+ }
+ sh.deleteRow(targetRowNum);
+ return { success: true, deletedRowNum: targetRowNum };
+} catch (e) {
+ return { success: false, error: e.message };
+} finally {
+ SCRIPT_LOCK.releaseLock();
+}
+}
+
+/* ----------------- ПРОДАЖИ (SALES CRUD) ----------------- */
+function addSale(obj) {
+try {
+ SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+ const sh = getCachedSheet('salesSheet',[TARGET_SHEET_SALES, 'Продажи']);
+ if (!sh) throw new Error(`Лист "${TARGET_SHEET_SALES}" не найден`);
+ 
+ const headersConfigRes = ensureHeadersExist(sh, obj);
+ const { headers } = headersConfigRes;
+ if (headers.length === 0) throw new Error('В листе продаж отсутствуют заголовки');
+
+ const idKey = headers.find(h => String(h || '').trim().toLowerCase() === 'id сделки' || String(h || '').trim().toLowerCase() === 'id никс');
+ const existingId = idKey ? findValueInObject(obj, idKey.trim().toLowerCase()) : '';
+ const finalId = (existingId && String(existingId).trim() !== '') ? String(existingId).trim() : generateUniqueId('sale_');
+ if (idKey) {
+   obj[idKey.trim().toLowerCase()] = finalId;
+   obj[idKey] = finalId;
+ }
+
+ const rowArr = headers.map(h => {
+   const key = String(h || '').trim().toLowerCase();
+   const val = findValueInObject(obj, key);
+   if (key.includes('дата')) {
+     return parseDateForWrite(val);
+   }
+   return parseValueForWrite(val);
+ });
+
+ const newRowNum = Math.max(sh.getLastRow() + 1, 2);
+ if (newRowNum > sh.getMaxRows()) {
+   sh.insertRowAfter(sh.getMaxRows());
+ }
+ sh.getRange(newRowNum, 1, 1, rowArr.length).setValues([rowArr]);
+ SpreadsheetApp.flush();
+
+ const newRow = {};
+ headers.forEach((h, i) => newRow[h] = formatValue(rowArr[i]));
+ newRow.__rowNum = newRowNum;
+
+ const userId = findValueInObject(obj, 'userid') || 'system';
+ logHistory('deal', finalId, userId, 'Создание новой продажи вручную');
+ return { success: true, newRow: newRow, createdId: finalId, rowNum: newRowNum };
+} catch (e) {
+ return { success: false, error: e.message };
+} finally {
+ SCRIPT_LOCK.releaseLock();
+}
+}
+
+function updateSale(rowNumLegacy, obj) {
+try {
+ SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+ const sh = getCachedSheet('salesSheet',[TARGET_SHEET_SALES, 'Продажи']);
+ if (!sh) throw new Error(`Лист "${TARGET_SHEET_SALES}" не найден`);
+ 
+ const headersConfigRes = ensureHeadersExist(sh, obj);
+ const { headers, map } = headersConfigRes;
+
+ const idKey = headers.find(h => String(h || '').trim().toLowerCase() === 'id сделки' || String(h || '').trim().toLowerCase() === 'id никс');
+ const idKeyLow = idKey ? idKey.trim().toLowerCase() : '';
+ let targetRowNum = null;
+ let saleId = null;
+ if (idKey) {
+   const idVal = findValueInObject(obj, idKeyLow);
+   if (idVal) {
+     targetRowNum = findRowNumberById(sh, idKey, idVal, map);
+     saleId = idVal;
+   }
+ }
+ if (!targetRowNum) {
+   const rn = parseInt(rowNumLegacy, 10);
+   if (rn && rn > 0) targetRowNum = rn;
+   if (!saleId && idKey && targetRowNum) {
+     saleId = sh.getRange(targetRowNum, map[idKeyLow] + 1).getValue();
+   }
+ }
+ if (!targetRowNum) throw new Error('Не удалось определить строку для обновления продажи.');
+ const oldRange = sh.getRange(targetRowNum, 1, 1, headers.length);
+ const oldValues = oldRange.getValues()[0];
+ let changesList =[];
+ const rowArr = headers.map((h, i) => {
+   const key = String(h || '').trim().toLowerCase();
+   if (idKeyLow && key === idKeyLow) {
+     return oldValues[i];
+   }
+   
+   const val = findValueInObject(obj, key);
+   if (val === undefined) {
+       return oldValues[i];
+   }
+   
+   const parsedVal = key.includes('дата') ? parseDateForWrite(val) : parseValueForWrite(val);
+   if (key !== idKeyLow && key !== 'userid' && key !== '__rownum') {
+     const oldStr = formatValue(oldValues[i]).toString();
+     const newStr = formatValue(parsedVal).toString();
+     if (oldStr !== newStr) {
+       changesList.push(`${h}: ${newStr}`);
+     }
+   }
+   return parsedVal;
+ });
+ oldRange.setValues([rowArr]);
+ SpreadsheetApp.flush();
+ const updatedRow = {};
+ headers.forEach((h, i) => updatedRow[h] = formatValue(rowArr[i]));
+ updatedRow.__rowNum = targetRowNum;
+ const userId = findValueInObject(obj, 'userid') || 'system';
+ let logText = '';
+ if (changesList.length > 0) {
+   const changesStr = changesList.join('; ');
+   logText = 'Изменены поля продажи: ' + (changesStr.length > 200 ? changesStr.substring(0, 200) + '...' : changesStr);
+ } else {
+   logText = 'Сохранение данных продажи (без изменений)';
+ }
+ if (saleId) logHistory('deal', saleId, userId, logText);
+ return { success: true, updatedRow: updatedRow };
+} catch (e) {
+ return { success: false, error: e.message };
+} finally {
+ SCRIPT_LOCK.releaseLock();
+}
+}
+
+function deleteSale(rowNumLegacy, objId) {
+try {
+ SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+ const sh = getCachedSheet('salesSheet',[TARGET_SHEET_SALES, 'Продажи']);
+ const { headers, map } = getCachedHeaders(sh);
+ let targetRowNum = parseInt(rowNumLegacy, 10);
+ const idKey = headers.find(h => String(h || '').trim().toLowerCase() === 'id сделки' || String(h || '').trim().toLowerCase() === 'id никс');
+ 
+ if (objId && idKey) {
+   const foundRow = findRowNumberById(sh, idKey, objId, map);
+   if (foundRow) targetRowNum = foundRow;
+ }
+ if (!targetRowNum || targetRowNum <= 0) throw new Error('Неверный номер строки.');
+ if (objId) {
+   logHistory('deal', objId, 'system', 'Удаление продажи');
+ }
+ sh.deleteRow(targetRowNum);
+ return { success: true, deletedRowNum: targetRowNum };
+} catch (e) {
+ return { success: false, error: e.message };
+} finally {
+ SCRIPT_LOCK.releaseLock();
+}
+}
+
+/* ----------------- КЛЮЧИ ----------------- */
+function getKeySalesRows() {
+const sh = getCachedSheet('keySheet', SHEET_NAMES.KEYS,['ключ','продаж']);
+if (!sh) return { success: false, error: 'Лист продаж ключей не найден', rows:[] };
+const { headers } = getCachedHeaders(sh);
+const numRows = sh.getLastRow();
+if (numRows <= 1) return { success: true, rows:[] };
+const vals = sh.getRange(2, 1, numRows - 1, headers.length).getValues();
+const rows =[];
+for (let r = 0; r < vals.length; r++) {
+ const row = {};
+ for (let c = 0; c < headers.length; c++) row[headers[c]] = formatValue(vals[r][c]);
+ row.__rowNum = r + 2;
+ rows.push(row);
+}
+return { success: true, rows: rows.reverse() };
+}
+
+function addKeySale(obj) {
+try {
+ SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+ const sh = getCachedSheet('keySheet', SHEET_NAMES.KEYS,['ключ','продаж']);
+ if (!sh) throw new Error('Лист продаж ключей не найден');
+ const { headers } = getCachedHeaders(sh);
+ const idKey = headers.find(h => String(h || '').trim().toLowerCase() === 'id продажи');
+ let finalId = null;
+ if (idKey) {
+   const keyLow = String(idKey).trim().toLowerCase();
+   const existingId = findValueInObject(obj, keyLow);
+   if (!existingId) {
+     finalId = generateUniqueId('key_');
+     obj[keyLow] = finalId;
+     obj[idKey] = finalId;
+   } else {
+     finalId = existingId;
+   }
+ } else {
+   finalId = generateUniqueId('key_');
+ }
+ const rowArr = headers.map(h => {
+   const key = String(h || '').trim().toLowerCase();
+   const val = findValueInObject(obj, key);
+   if (key.includes('дата')) {
+     return parseDateForWrite(val);
+   }
+   return parseValueForWrite(val);
+ });
+ tryComputeKeySumAndSet(headers, rowArr, obj);
+
+ const newRowNum = Math.max(sh.getLastRow() + 1, 2);
+ if (newRowNum > sh.getMaxRows()) {
+   sh.insertRowAfter(sh.getMaxRows());
+ }
+ sh.getRange(newRowNum, 1, 1, rowArr.length).setValues([rowArr]);
+ SpreadsheetApp.flush();
+
+ const newRow = {};
+ headers.forEach((h, i) => newRow[h] = formatValue(rowArr[i]));
+ newRow.__rowNum = newRowNum;
+ const userId = findValueInObject(obj, 'userid') || 'system';
+ const historyDetails = buildKeySaleHistoryDetails(headers, newRow, obj);
+ const actionText = historyDetails.text
+   ? 'Продажа ключа оформлена | ' + historyDetails.text
+   : 'Продажа ключа оформлена';
+ logHistory('key', finalId, userId, actionText, historyDetails.extraData);
+ return { success: true, newRow: newRow, createdId: finalId, rowNum: newRowNum };
+} catch (e) {
+ return { success: false, error: e.message };
+} finally {
+ SCRIPT_LOCK.releaseLock();
+}
+}
+
+function updateKeySale(rowNumLegacy, obj) {
+try {
+ SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+ const sh = getCachedSheet('keySheet', SHEET_NAMES.KEYS,['ключ','продаж']);
+ if (!sh) throw new Error('Лист продаж ключей не найден');
+ const { headers, map } = getCachedHeaders(sh);
+ const idKey = headers.find(h => String(h || '').trim().toLowerCase() === 'id продажи');
+ let targetRowNum = null;
+ let keyId = null;
+ if (idKey) {
+   const idVal = findValueInObject(obj, idKey.toLowerCase());
+   if (idVal) {
+     targetRowNum = findRowNumberById(sh, 'id продажи', idVal, map);
+     keyId = idVal;
+   }
+ }
+ if (!targetRowNum) {
+   const rn = parseInt(rowNumLegacy, 10);
+   if (rn && rn > 0) targetRowNum = rn;
+   if (!keyId && idKey && targetRowNum) {
+     keyId = sh.getRange(targetRowNum, map[idKey.toLowerCase()] + 1).getValue();
+   }
+ }
+ if (!targetRowNum) throw new Error('Не удалось найти строку продажи.');
+ const oldRange = sh.getRange(targetRowNum, 1, 1, headers.length);
+ const oldValues = oldRange.getValues()[0];
+ let changesList =[];
+ const rowArr = headers.map((h, i) => {
+   const key = String(h || '').trim().toLowerCase();
+   if (key === 'id продажи') {
+     return oldValues[i];
+   }
+   
+   const val = findValueInObject(obj, key);
+   if (val === undefined) {
+       return oldValues[i];
+   }
+   
+   const parsedVal = key.includes('дата') ? parseDateForWrite(val) : parseValueForWrite(val);
+   if (key !== 'id продажи' && key !== 'userid' && key !== '__rownum') {
+     const oldStr = formatValue(oldValues[i]).toString();
+     const newStr = formatValue(parsedVal).toString();
+     if (oldStr !== newStr) {
+       changesList.push(`${h}: ${newStr}`);
+     }
+   }
+   return parsedVal;
+ });
+ tryComputeKeySumAndSet(headers, rowArr, obj);
+ oldRange.setValues([rowArr]);
+ SpreadsheetApp.flush();
+ const updatedRow = {};
+ headers.forEach((h, i) => updatedRow[h] = formatValue(rowArr[i]));
+ updatedRow.__rowNum = targetRowNum;
+ const userId = findValueInObject(obj, 'userid') || 'system';
+ let logText = '';
+ if (changesList.length > 0) {
+   const changesStr = changesList.join('; ');
+   logText = 'Изменены поля: ' + (changesStr.length > 200 ? changesStr.substring(0, 200) + '...' : changesStr);
+ } else {
+   logText = 'Сохранение данных (без изменений)';
+ }
+ if (keyId) logHistory('key', keyId, userId, logText);
+ return { success: true, updatedRow: updatedRow };
+} catch (e) {
+ return { success: false, error: e.message };
+} finally {
+ SCRIPT_LOCK.releaseLock();
+}
+}
+
+function deleteKeySale(rowNumLegacy, objId) {
+try {
+ SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+ const sh = getCachedSheet('keySheet', SHEET_NAMES.KEYS,['ключ','продаж']);
+ const { map } = getCachedHeaders(sh);
+ let targetRowNum = parseInt(rowNumLegacy, 10);
+ if (objId) {
+   const foundRow = findRowNumberById(sh, 'id продажи', objId, map);
+   if (foundRow) targetRowNum = foundRow;
+ }
+ if (!targetRowNum || targetRowNum <= 0) throw new Error('Неверный номер строки.');
+ if (objId) logHistory('key', objId, 'system', 'Удаление продажи');
+ sh.deleteRow(targetRowNum);
+ return { success: true, deletedRowNum: targetRowNum };
+} catch (e) {
+ return { success: false, error: e.message };
+} finally {
+ SCRIPT_LOCK.releaseLock();
+}
+}
+
+/* ----------------- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ----------------- */
+function findValueInObject(obj, keyLower) {
+if (!obj) return undefined;
+if (Object.prototype.hasOwnProperty.call(obj, keyLower)) return obj[keyLower];
+for (const k in obj) {
+ if (String(k || '').toLowerCase().trim() === keyLower) return obj[k];
+}
+return undefined;
+}
+
+function getDynamicOptions() {
+const options = {};
+const centralSh = getCachedSheet('central', SHEET_NAMES.CENTRAL,['централизованный']);
+if (centralSh) {
+ const lastCol = centralSh.getLastColumn();
+ const lastRow = centralSh.getLastRow();
+ if (lastCol > 0 && lastRow > 1) {
+   const range = centralSh.getRange(1, 1, lastRow, lastCol);
+   const values = range.getValues();
+   const headers = values[0];
+   for (let c = 0; c < lastCol; c++) {
+     const header = String(headers[c]).trim();
+     if (!header) continue;
+     const list =[];
+     for (let r = 1; r < lastRow; r++) {
+       const val = values[r][c];
+       if (val !== "" && val !== null) list.push(val);
+     }
+     if (list.length > 0) options[header] = list;
+   }
+   if (lastCol >= 6) {
+     const equipList =[];
+     for (let r = 1; r < lastRow; r++) {
+       const val = values[r][5];
+       if (val) equipList.push(val);
+     }
+     options['Оборудование_Список'] = equipList;
+   }
+   if (lastCol >= 7) {
+     const promoList =[];
+     for (let r = 1; r < lastRow; r++) {
+       const val = values[r][6]; 
+       if (val) promoList.push(val);
+     }
+     options['Акции_Список'] = promoList;
+   }
+ }
+}
+const ref = getCachedSheet('ref', SHEET_NAMES.REF,['справочник']);
+if (ref) {
+ const vals = ref.getDataRange().getValues();
+ const managers =[];
+ const keysTypes =[];
+ for(let i=1; i<vals.length; i++) {
+   if(vals[i][3]) managers.push(vals[i][3]);
+   if(vals[i][1]) keysTypes.push(vals[i][1]);
+ }
+ if (managers.length > 0) options['ФИО ответственного менеджера'] = managers;
+ if (keysTypes.length > 0) options['Тип Ключа'] = keysTypes;
+}
+options['Тип оплаты'] =['Эквайринг', 'Наличные', 'Счет'];
+if (!options['Тип Ключа']) options['Тип Ключа'] =['Домофонный', 'Почтовый', 'Технический'];
+if (!options['Канал коммуникации с клиентом']) {
+ options['Канал коммуникации с клиентом'] =['Входящий звонок', 'Исходящий звонок', 'Новый визит в офис', 'Входящий в мессенджеры', 'Заявка ОТО в момент подключения УВБ'];
+}
+return options;
+}
+
+function tryComputeKeySumAndSet(headers, rowArr, obj) {
+const normalized = headers.map(h => String(h || '').trim().toLowerCase());
+const qtyIdx = findFirstIndex(normalized,['кол-во', 'кол-во ', 'количество', 'qty']);
+const priceIdx = findFirstIndex(normalized,['цена', 'price', 'стоимость']);
+const sumIdx = findFirstIndex(normalized,['сумма', 'итого', 'total', 'sum']);
+if (qtyIdx >= 0 && priceIdx >= 0 && sumIdx >= 0) {
+ const qtyKey = String(headers[qtyIdx] || '').trim().toLowerCase();
+ const priceKey = String(headers[priceIdx] || '').trim().toLowerCase();
+ const priceRaw = findValueInObject(obj, priceKey);
+ const hasExplicitPrice = priceRaw !== undefined && priceRaw !== null && String(priceRaw).trim() !== '';
+ const hasExistingSum = rowArr[sumIdx] !== undefined && rowArr[sumIdx] !== null && String(rowArr[sumIdx]).trim() !== '';
+ if (!hasExplicitPrice && hasExistingSum) {
+   return;
+ }
+ const qtyVal = parseFloat(String(findValueInObject(obj, qtyKey) || '0').replace(',', '.')) || 0;
+ const priceVal = parseFloat(String(priceRaw || '0').replace(',', '.')) || 0;
+ const sum = qtyVal * priceVal;
+ rowArr[sumIdx] = sum;
+}
+}
+
+function findFirstIndex(arr, candidates) {
+for (const cand of candidates) {
+ const n = String(cand || '').trim().toLowerCase();
+ const idx = arr.indexOf(n);
+ if (idx !== -1) return idx;
+}
+return -1;
+}
+
+function formatValue(v) {
+if (v instanceof Date) return Utilities.formatDate(v, SCRIPT_TZ, 'dd.MM.yyyy');
+return (v === null || v === undefined) ? '' : v;
+}
+
+function parseDateForWrite(s) {
+if (!s) return '';
+if (s instanceof Date) return s;
+const str = String(s).trim();
+if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+ const p = str.split('T')[0].split('-');
+ return new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10), 12, 0, 0);
+}
+if (/^\d{2}\.\d{2}\.\d{4}$/.test(str)) {
+ const p = str.split('.');
+ return new Date(parseInt(p[2], 10), parseInt(p[1], 10) - 1, parseInt(p[0], 10), 12, 0, 0);
+}
+return s;
+}
+
+function parseValueForWrite(val) {
+if (val === null || val === undefined) return '';
+if (Array.isArray(val)) return val.join(', ');
+return val;
+}
+
+/* -------------------------------------------------------------
+* ОТЧЕТЫ 
+* ------------------------------------------------------------- */
+function getReportData(reportId, filters) {
+try {
+ const userMap = getManagerDepartmentMap();
+ const fDateFrom = filters && filters.dateFrom ? parseDateForFilter(filters.dateFrom) : null;
+ const fDateTo = filters && filters.dateTo ? parseDateForFilter(filters.dateTo) : null;
+ const fManager = filters && filters.manager ? filters.manager.toLowerCase().trim() : null;
+ const fDept = filters && filters.department ? filters.department.toLowerCase().trim() : null;
+ 
+ if (reportId === 'salesByServices') {
+   return buildSalesByServiceReport(userMap, fManager, fDept, fDateFrom, fDateTo);
+ } else if (reportId === 'keySales') {
+   return buildKeySalesReport(fDateFrom, fDateTo);
+ } else if (reportId === 'universal') {
+   return buildUniversalReport(filters);
+ } else {
+   return { success: false, error: 'Неизвестный тип отчета' };
+ }
+} catch (e) {
+ return { success: false, error: e.message };
+}
+}
+
+function buildSalesByServiceReport(userMap, fManager, fDept, fDateFrom, fDateTo) {
+const aggregated = {};
+const sheetsToProcess =[
+  getCachedSheet('salesSheet',[TARGET_SHEET_SALES, 'Продажи']),
+  getCachedSheet('archiveSalesSheet', SHEET_NAMES.ARCHIVE_SALES, ['архив продаж'])
+];
+
+sheetsToProcess.forEach(sh => {
+  if (!sh) return;
+  const { headers, map } = getCachedHeaders(sh);
+  const manIdx = map['фио ответственного менеджера'] !== undefined ? map['фио ответственного менеджера'] : map['принял'];
+  const servIdx = map['группа услуг'];
+  const costIdx = map['общая стоимость продажи'];
+  const dateIdx = map['дата подключения']; 
+  
+  if (manIdx !== undefined && servIdx !== undefined && costIdx !== undefined && dateIdx !== undefined) {
+    const lastRow = sh.getLastRow();
+    if (lastRow > 1) {
+      const data = sh.getRange(2, 1, lastRow - 1, headers.length).getValues();
+      for (let i = 0; i < data.length; i++) {
+        const row = data[i];
+        const rDate = row[dateIdx];
+        
+        if (!isDateInRange(rDate, fDateFrom, fDateTo)) continue;
+        
+        const rManager = String(row[manIdx]).trim();
+        if (!rManager) continue;
+        
+        if (fManager && rManager.toLowerCase() !== fManager) continue;
+        const rDept = userMap[rManager.toLowerCase()];
+        if (fDept && (!rDept || rDept.toLowerCase() !== fDept)) continue;
+
+        const rService = String(row[servIdx]).trim() || 'Без услуги';
+        let rCost = parseFloat(String(row[costIdx]).replace(',', '.')) || 0;
+        
+        if (!aggregated[rManager]) aggregated[rManager] = {};
+        if (!aggregated[rManager][rService]) aggregated[rManager][rService] = { revenue: 0, count: 0 };
+        
+        aggregated[rManager][rService].revenue += rCost;
+        aggregated[rManager][rService].count += 1;
+      }
+    }
+  }
+});
+
+const keysSh = getCachedSheet('keySheet', SHEET_NAMES.KEYS);
+if (keysSh) {
+ const { headers, map } = getCachedHeaders(keysSh);
+ let kDateIdx = -1, kManIdx = -1, kCountIdx = -1, kSumIdx = -1;
+ 
+ for (const[colName, idx] of Object.entries(map)) {
+   if (colName.includes('дата продажи') || colName.includes('дата')) kDateIdx = idx;
+   if (colName.includes('фио') || colName.includes('сотрудник') || colName.includes('продавец')) kManIdx = idx;
+   if (colName.includes('кол-во') || colName.includes('количество')) kCountIdx = idx;
+   if (colName.includes('сумма') || colName.includes('стоимость')) kSumIdx = idx;
+ }
+
+ if (kDateIdx !== -1 && kManIdx !== -1 && kSumIdx !== -1) {
+   const data = keysSh.getRange(2, 1, keysSh.getLastRow() - 1, headers.length).getValues();
+   for (let i = 0; i < data.length; i++) {
+     const row = data[i];
+     const rDate = row[kDateIdx];
+     
+     if (!isDateInRange(rDate, fDateFrom, fDateTo)) continue;
+     
+     const rManager = String(row[kManIdx]).trim();
+     if (!rManager) continue;
+     if (fManager && rManager.toLowerCase() !== fManager) continue;
+     const rDept = userMap[rManager.toLowerCase()];
+     if (fDept && (!rDept || rDept.toLowerCase() !== fDept)) continue;
+     
+     const rCost = parseFloat(String(row[kSumIdx]).replace(',', '.')) || 0;
+     
+     const serviceName = "Ключи в офисе";
+     
+     if (!aggregated[rManager]) aggregated[rManager] = {};
+     if (!aggregated[rManager][serviceName]) aggregated[rManager][serviceName] = { revenue: 0, count: 0 };
+     
+     aggregated[rManager][serviceName].revenue += rCost;
+     aggregated[rManager][serviceName].count += 1; 
+   }
+ }
+}
+
+const reportData =[];
+for (const mgr in aggregated) {
+ const servicesList =[];
+ let totalRev = 0;
+ let totalCount = 0;
+ 
+ for (const srv in aggregated[mgr]) {
+   const data = aggregated[mgr][srv];
+   const avg = data.count > 0 ? (data.revenue / data.count) : 0;
+   servicesList.push({
+     name: srv,
+     revenue: data.revenue,
+     count: data.count,
+     avgTicket: avg
+   });
+   totalRev += data.revenue;
+   totalCount += data.count;
+ }
+
+ if (servicesList.length > 0) {
+   reportData.push({
+     manager: mgr,
+     items: servicesList,
+     total: {
+       revenue: totalRev,
+       count: totalCount,
+       avgTicket: totalCount > 0 ? (totalRev / totalCount) : 0
+     }
+   });
+ }
+}
+
+reportData.sort((a, b) => a.manager.localeCompare(b.manager));
+return { success: true, rows: reportData };
+}
+
+function buildKeySalesReport(fDateFrom, fDateTo) {
+const aggregated = {}; 
+const keysSh = getCachedSheet('keySheet', SHEET_NAMES.KEYS);
+
+if (!keysSh) return { success: true, rows:[] };
+
+const { headers, map } = getCachedHeaders(keysSh);
+let kDateIdx = -1, kTypeIdx = -1, kCountIdx = -1, kSumIdx = -1;
+
+for (const [colName, idx] of Object.entries(map)) {
+ if (colName.includes('дата продажи') || colName.includes('дата')) kDateIdx = idx;
+ if (colName.includes('тип ключа') || colName.includes('ключ')) kTypeIdx = idx;
+ if (colName.includes('кол-во') || colName.includes('количество')) kCountIdx = idx;
+ if (colName.includes('сумма') || colName.includes('стоимость')) kSumIdx = idx;
+}
+
+if (kDateIdx !== -1 && kTypeIdx !== -1 && kCountIdx !== -1 && kSumIdx !== -1) {
+ const data = keysSh.getRange(2, 1, keysSh.getLastRow() - 1, headers.length).getValues();
+ for (let i = 0; i < data.length; i++) {
+   const row = data[i];
+   const rDate = row[kDateIdx];
+
+   if (!isDateInRange(rDate, fDateFrom, fDateTo)) continue;
+   
+   let rType = String(row[kTypeIdx]).trim();
+   if (!rType) rType = "Не указан";
+   
+   const rCost = parseFloat(String(row[kSumIdx]).replace(',', '.')) || 0;
+   const rQty = parseFloat(String(row[kCountIdx]).replace(',', '.')) || 0;
+   
+   if (!aggregated[rType]) aggregated[rType] = { count: 0, revenue: 0 };
+   
+   aggregated[rType].count += rQty;
+   aggregated[rType].revenue += rCost;
+ }
+}
+
+const reportRows =[];
+for (const type in aggregated) {
+ reportRows.push({
+   type: type,
+   count: aggregated[type].count,
+   revenue: aggregated[type].revenue
+ });
+}
+return { success: true, rows: reportRows };
+}
+
+function buildUniversalReport(filters) {
+  try {
+    const sheetsConfig = [
+      { key: 'mainSheet', names: SHEET_NAMES.MAIN, label: 'Все обращения' },
+      { key: 'archiveSheet', names: SHEET_NAMES.ARCHIVE, label: 'Архив' },
+      { key: 'salesSheet', names: [TARGET_SHEET_SALES, 'Продажи'], label: 'Продажи' },
+      { key: 'archiveSalesSheet', names: SHEET_NAMES.ARCHIVE_SALES, label: 'Архив продаж' }
+    ];
+
+    const fDateFrom = filters && filters.dateFrom ? parseDateForFilter(filters.dateFrom) : null;
+    const fDateTo = filters && filters.dateTo ? parseDateForFilter(filters.dateTo) : null;
+    const dateField = filters && filters.dateField ? String(filters.dateField).toLowerCase().trim() : null;
+
+    const dimensions = (filters && filters.dimensions) ? filters.dimensions : [];
+    const metrics = (filters && filters.metrics) ? filters.metrics : [];
+    const fieldFilters = (filters && filters.fieldFilters) ? filters.fieldFilters : {};
+
+    let rawData = [];
+    let allFields = new Set(['База данных']);
+    let uniqueValues = {}; 
+
+    sheetsConfig.forEach(cfg => {
+      const sh = getCachedSheet(cfg.key, cfg.names);
+      if (!sh) return;
+      const { headers, map } = getCachedHeaders(sh);
+      if (headers.length === 0) return;
+
+      const dateIdx = dateField ? map[dateField] : undefined;
+      const lastRow = sh.getLastRow();
+      
+      if (lastRow > 1) {
+        const data = sh.getRange(2, 1, lastRow - 1, headers.length).getValues();
+        for (let i = 0; i < data.length; i++) {
+          const row = data[i];
+
+          if (dimensions.length === 0 && metrics.length === 0) {
+              headers.forEach((h, c) => {
+                  let fieldName = String(h).trim();
+                  if(fieldName) {
+                      allFields.add(fieldName);
+                      let val = row[c];
+                      let valStr = (val instanceof Date) ? Utilities.formatDate(val, SCRIPT_TZ, 'dd.MM.yyyy') : String(val !== null && val !== undefined ? val : '').trim();
+                      if (!uniqueValues[fieldName]) uniqueValues[fieldName] = new Set();
+                      if (valStr && uniqueValues[fieldName].size < 200) uniqueValues[fieldName].add(valStr);
+                  }
+              });
+              continue;
+          }
+
+          if (dateField && (fDateFrom || fDateTo)) {
+            if (dateIdx === undefined) continue;
+            const rDate = row[dateIdx];
+            if (!isDateInRange(rDate, fDateFrom, fDateTo)) continue;
+          }
+
+          let passFilters = true;
+          for (let filterField in fieldFilters) {
+              let allowedValues = fieldFilters[filterField];
+              if (allowedValues && allowedValues.length > 0) {
+                  let cellVal = "";
+                  if (filterField === 'База данных') {
+                      cellVal = cfg.label;
+                  } else {
+                      let cIdx = map[filterField.toLowerCase().trim()];
+                      if (cIdx !== undefined) {
+                          let rawVal = row[cIdx];
+                          cellVal = (rawVal instanceof Date) ? Utilities.formatDate(rawVal, SCRIPT_TZ, 'dd.MM.yyyy') : String(rawVal !== null && rawVal !== undefined ? rawVal : '').trim();
+                      }
+                  }
+                  if (!allowedValues.includes(cellVal)) {
+                      passFilters = false;
+                      break;
+                  }
+              }
+          }
+          if (!passFilters) continue;
+
+          let rowObj = { 'База данных': cfg.label };
+          headers.forEach((h, c) => {
+            if(h) rowObj[String(h).trim()] = row[c];
+          });
+          rawData.push(rowObj);
+        }
+      }
+    });
+
+    if (dimensions.length === 0 && metrics.length === 0) {
+        let cleanUnique = { 'База данных': ['Все обращения', 'Архив', 'Продажи', 'Архив продаж'] };
+        for (let key in uniqueValues) {
+            cleanUnique[key] = Array.from(uniqueValues[key]).sort();
+        }
+        return { 
+            success: true, 
+            fields: Array.from(allFields).sort(), 
+            uniqueValues: cleanUnique, 
+            message: 'Поля загружены. Выберите строки и значения.' 
+        };
+    }
+
+    let grouped = {};
+
+    rawData.forEach(row => {
+      let groupKeyParts = dimensions.map(dim => {
+          let val = row[dim];
+          if (val instanceof Date) return Utilities.formatDate(val, SCRIPT_TZ, 'dd.MM.yyyy');
+          if (val === null || val === undefined || val === '') return '(Пусто)';
+          return String(val).trim();
+      });
+      let groupKey = groupKeyParts.length > 0 ? groupKeyParts.join('|||') : 'Общий итог';
+
+      if (!grouped[groupKey]) {
+         grouped[groupKey] = { _dimensions: groupKeyParts };
+         metrics.forEach(m => {
+             grouped[groupKey][m.field + '_' + m.type] = 0;
+             grouped[groupKey]['_count_' + m.field] = 0;
+         });
+      }
+
+      metrics.forEach(m => {
+         let val = row[m.field];
+         let mKey = m.field + '_' + m.type;
+
+         if (m.type === 'count') {
+             if (val !== null && val !== undefined && val !== '') {
+                 grouped[groupKey][mKey] += 1;
+             }
+         } else if (m.type === 'sum' || m.type === 'avg') {
+             let num = parseFloat(String(val).replace(/\s/g, '').replace(',', '.'));
+             if (!isNaN(num)) {
+                 grouped[groupKey][mKey] += num;
+                 grouped[groupKey]['_count_' + m.field] += 1;
+             }
+         }
+      });
+    });
+
+    let reportRows = [];
+    for (let key in grouped) {
+        let item = grouped[key];
+        let resRow = { name: key, dimensions: item._dimensions };
+
+        metrics.forEach(m => {
+            let mKey = m.field + '_' + m.type;
+            if (m.type === 'avg') {
+               let cnt = item['_count_' + m.field];
+               resRow[mKey] = cnt > 0 ? (item[mKey] / cnt) : 0;
+            } else {
+               resRow[mKey] = item[mKey];
+            }
+        });
+        reportRows.push(resRow);
+    }
+
+    reportRows.sort((a, b) => {
+        for (let i = 0; i < dimensions.length; i++) {
+            let cmp = String(a.dimensions[i] || '').localeCompare(String(b.dimensions[i] || ''));
+            if (cmp !== 0) return cmp;
+        }
+        return 0;
+    });
+
+    return {
+       success: true,
+       rows: reportRows,
+       dimensions: dimensions,
+       metrics: metrics
+    };
+
+  } catch (e) {
+    return { success: false, error: 'Ошибка сборки универсального отчета: ' + e.message };
+  }
+}
+
+function exportReport(reportId, filters, reportData) {
+try {
+ let reportNameStr = 'Отчет';
+ if (reportId === 'salesByServices') reportNameStr = 'Продажи по услугам';
+ if (reportId === 'keySales') reportNameStr = 'Ключи';
+ if (reportId === 'universal') reportNameStr = 'Сводный отчет (Универсальный)';
+ 
+ const ssName = `Экспорт отчета ${reportNameStr} (${new Date().toLocaleDateString()})`;
+ const newSS = SpreadsheetApp.create(ssName);
+ const sheet = newSS.getSheets()[0];
+ 
+ if (reportId === 'salesByServices') {
+   const headers =["ФИО ответственного менеджера", "Группа услуг", "Выручка", "Количество", "Выручка 1 сделки"];
+   sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight("bold");
+   
+   const exportRows =[];
+   if (reportData && reportData.length > 0) {
+     reportData.forEach(mgrData => {
+         exportRows.push([mgrData.manager, "", "", "", ""]);
+         mgrData.items.forEach(item => {
+             exportRows.push(["", item.name, item.revenue, item.count, item.avgTicket]);
+         });
+         exportRows.push(["ИТОГО " + mgrData.manager, "", mgrData.total.revenue, mgrData.total.count, mgrData.total.avgTicket]);
+         exportRows.push(["", "", "", "", ""]);
+     });
+     
+     if (exportRows.length > 0) {
+        sheet.getRange(2, 1, exportRows.length, headers.length).setValues(exportRows);
+     }
+   }
+ } else if (reportId === 'keySales') {
+   const headers =["Тип Ключа", "Кол-во", "Сумма"];
+   sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight("bold");
+   
+   if (reportData && reportData.length > 0) {
+     const rows = reportData.map(r =>[r.type, r.count, r.revenue]);
+     sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
+   }
+ } else if (reportId === 'universal') {
+   const dims = (filters && filters.dimensions) ? filters.dimensions : [];
+   const mets = (filters && filters.metrics) ? filters.metrics : [];
+
+   let headers = [...dims];
+   mets.forEach(m => {
+       let typeLabel = m.type === 'sum' ? 'Сумма' : (m.type === 'avg' ? 'Среднее' : 'Кол-во');
+       headers.push(`${typeLabel} по "${m.field}"`);
+   });
+   if(headers.length === 0) headers = ["Отчет пуст"];
+
+   sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight("bold");
+
+   if (reportData && reportData.rows && reportData.rows.length > 0) {
+       let lastDims = [];
+       const rows = reportData.rows.map(r => {
+           let rowArr = [];
+           r.dimensions.forEach((d, idx) => {
+               let sameAsLast = true;
+               for(let k=0; k<=idx; k++) {
+                  if(lastDims[k] !== r.dimensions[k]) sameAsLast = false;
+               }
+               if (sameAsLast) {
+                   rowArr.push("");
+               } else {
+                   rowArr.push(d);
+               }
+           });
+           lastDims = [...r.dimensions];
+
+           mets.forEach(m => {
+               rowArr.push(r[m.field + '_' + m.type]);
+           });
+           return rowArr;
+       });
+       sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
+   }
+ }
+ 
+ return { success: true, url: newSS.getUrl() };
+} catch (e) {
+ return { success: false, error: e.message };
+}
+}
+
+function getManagerDepartmentMap() {
+const map = {};
+const sh = getCachedSheet('userSheet', SHEET_NAMES.USERS,['пользователи']);
+if (!sh) return map;
+const data = sh.getDataRange().getValues();
+for (let i = 1; i < data.length; i++) {
+ const fio = String(data[i][1]).trim().toLowerCase();
+ const dept = String(data[i][3]).trim();
+ if (fio) map[fio] = dept;
+}
+return map;
+}
+
+function isDateInRange(dateVal, fromTime, toTime) {
+if (!dateVal || !(dateVal instanceof Date)) return false;
+const t = new Date(dateVal.getFullYear(), dateVal.getMonth(), dateVal.getDate()).getTime();
+if (fromTime && t < fromTime) return false;
+if (toTime && t > toTime) return false;
+return true;
+}
+
+/* -------------------------------------------------------------
+* ПОДСКАЗКИ АДРЕСОВ (АДАПТИВНЫЙ ПОИСК С КВАРТИРАМИ)
+* ------------------------------------------------------------- */
+function getAddressList() {
+  try {
+    const sh = getCachedSheet('addressSheet', SHEET_NAMES.ADDRESSES, ['адресный список']);
+    if (!sh) return { success: false, error: 'Лист "Адресный список" не найден.' };
+
+    const { headers, map } = getCachedHeaders(sh);
+    
+    let addrColIdx = map['подъезд. адресная строка'];
+    if (addrColIdx === undefined) {
+      for (const key in map) {
+        if (key.includes('адресная строка')) {
+          addrColIdx = map[key];
+          break;
+        }
+      }
+    }
+
+    let aptColIdx = map['подъезд. нумерация'];
+    if (aptColIdx === undefined) {
+      for (const key in map) {
+        if (key.includes('нумерация') || key.includes('квартир')) {
+          aptColIdx = map[key];
+          break;
+        }
+      }
+    }
+
+    if (addrColIdx === undefined) return { success: false, error: 'Столбец "Подъезд. Адресная строка" не найден.' };
+
+    const lastRow = sh.getLastRow();
+    if (lastRow < 2) return { success: true, addresses:[] };
+
+    const data = sh.getRange(2, 1, lastRow - 1, headers.length).getValues();
+    const uniqueAddresses = new Set();
+
+    for (let i = 0; i < data.length; i++) {
+      const baseAddr = String(data[i][addrColIdx] || '').trim();
+      if (!baseAddr) continue;
+      
+      uniqueAddresses.add(baseAddr);
+
+      if (aptColIdx !== undefined) {
+        const aptsRaw = String(data[i][aptColIdx] || '').trim();
+        if (aptsRaw) {
+          const parts = aptsRaw.split(';');
+          
+          for (let p of parts) {
+            p = p.trim();
+            if (!p) continue;
+            
+            const rangeMatch = p.match(/^(\d+)\s*-\s*(\d+)$/);
+            if (rangeMatch) {
+              const start = parseInt(rangeMatch[1], 10);
+              const end = parseInt(rangeMatch[2], 10);
+              const min = Math.min(start, end);
+              const max = Math.max(start, end);
+              
+              if (max - min <= 2000) { 
+                for (let n = min; n <= max; n++) {
+                  uniqueAddresses.add(`${baseAddr}, кв. ${n}`);
+                }
+              } else {
+                uniqueAddresses.add(`${baseAddr}, кв. ${p}`);
+              }
+            } else {
+              uniqueAddresses.add(`${baseAddr}, кв. ${p}`);
+            }
+          }
+        }
+      }
+    }
+
+    return { success: true, addresses: Array.from(uniqueAddresses) };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+}
+
+function searchAddresses(query) {
+  const res = getAddressList();
+  if (!res.success) return res;
+
+  const queryParts = String(query).toLowerCase().trim().split(/\s+/);
+  const matches = res.addresses.filter(addr => {
+      const lowerVal = addr.toLowerCase();
+      return queryParts.every(part => lowerVal.includes(part));
+  }).slice(0, 50);
+
+  return { success: true, addresses: matches };
+}
+
+/* -------------------------------------------------------------
+* ПРОВЕРКА НАЛИЧИЯ ВПП ПО АДРЕСУ (Вкладка "ВПП")
+* ------------------------------------------------------------- */
+function extractAddressBeforeApt(addr) {
+  if (!addr) return '';
+  return String(addr)
+    .replace(/(?:,\s*|\s+)кв(?:\.|\s|$).*$/i, '')
+    .replace(/[,\s]+$/, '')
+    .trim();
+}
+
+function normalizeVppAddressKey(addr) {
+  return extractAddressBeforeApt(addr)
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/\s*,\s*/g, ', ')
+    .trim();
+}
+
+function getVppInfoByAddress(address) {
+  try {
+    const cleanTargetAddr = extractAddressBeforeApt(address);
+    const targetKey = normalizeVppAddressKey(address);
+
+    if (!targetKey) {
+      return {
+        success: true,
+        found: false,
+        searchAddress: '',
+        maxFloor: null,
+        records: []
+      };
+    }
+
+    const sh = getCachedSheet('vppSheet', SHEET_NAMES.VPP, ['впп']);
+    if (!sh) return { success: false, error: 'Лист "ВПП" не найден.' };
+
+    const { headers, map } = getCachedHeaders(sh);
+    if (headers.length === 0) {
+      return { success: true, found: false, searchAddress: cleanTargetAddr, maxFloor: null, records: [] };
+    }
+
+    const addrIdx = map['адрес'];
+    const dateIdx = map['дата подключения'];
+    const soldIdx = map['что продали'];
+    const floorIdx = map['этаж клиента'];
+
+    if (addrIdx === undefined) {
+      return { success: false, error: 'На листе "ВПП" не найден столбец "Адрес".' };
+    }
+
+    const lastRow = sh.getLastRow();
+    if (lastRow < 2) {
+      return { success: true, found: false, searchAddress: cleanTargetAddr, maxFloor: null, records: [] };
+    }
+
+    const data = sh.getRange(2, 1, lastRow - 1, headers.length).getValues();
+    const records = [];
+    let maxFloor = null;
+
+    for (let i = 0; i < data.length; i++) {
+      const row = data[i];
+      const rawRowAddr = row[addrIdx];
+      if (!rawRowAddr) continue;
+
+      const rowKey = normalizeVppAddressKey(rawRowAddr);
+      if (rowKey !== targetKey) continue;
+
+      const rawFloor = floorIdx !== undefined ? row[floorIdx] : '';
+
+      let floorNum = null;
+      if (rawFloor !== '' && rawFloor !== null && rawFloor !== undefined) {
+        const m = String(rawFloor).replace(',', '.').match(/-?\d+(?:\.\d+)?/);
+        if (m) floorNum = parseFloat(m[0]);
+      }
+
+      if (floorNum !== null && (maxFloor === null || floorNum > maxFloor)) {
+        maxFloor = floorNum;
+      }
+
+      records.push({
+        address: String(rawRowAddr).trim(),
+        connectDate: dateIdx !== undefined ? formatValue(row[dateIdx]) : '',
+        sold: soldIdx !== undefined ? formatValue(row[soldIdx]) : '',
+        clientFloor: floorIdx !== undefined ? formatValue(rawFloor) : '',
+        floorNum: floorNum
+      });
+    }
+
+    records.sort((a, b) => {
+      const fa = a.floorNum !== null ? a.floorNum : -Infinity;
+      const fb = b.floorNum !== null ? b.floorNum : -Infinity;
+      return fb - fa;
+    });
+
+    return {
+      success: true,
+      found: records.length > 0,
+      searchAddress: cleanTargetAddr,
+      maxFloor: maxFloor,
+      records: records
+    };
+  } catch (e) {
+    return { success: false, error: 'Ошибка проверки ВПП: ' + e.message };
+  }
+}
+
+/* -------------------------------------------------------------
+* КАЛЬКУЛЯТОР ВИДЕОМОНИТОРОВ
+* ------------------------------------------------------------- */
+function getPricingData() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Прайс');
+  
+  if (!sheet) return JSON.stringify(null); 
+  
+  var data = sheet.getDataRange().getValues();
+  if (data.length < 2) return JSON.stringify(null);
+  
+  var headers = data[0];
+  var idIdx = headers.indexOf('Идентификатор для калькулятора');
+  var nameIdx = headers.indexOf('Наименование');
+  var priceOurIdx = headers.indexOf('Цена устройства');
+  var priceClientIdx = headers.indexOf('Итого с установкой');
+  
+  if (idIdx === -1 || nameIdx === -1 || priceOurIdx === -1 || priceClientIdx === -1) {
+    return JSON.stringify(null);
+  }
+  
+  var parsedData = {
+    settings: { defaultMarkups: { our: 5, client: 40 } },
+    monitors: [],
+    extra: [ { id: 'client', name: 'Клиента', price: 0 } ],
+    kits: [],
+    works: {
+      fullConnection: [],
+      replacement: [],
+      extraInstall: []
+    }
+  };
+  
+  for (var i = 1; i < data.length; i++) {
+    var row = data[i];
+    var ident = row[idIdx] ? row[idIdx].toString().trim() : '';
+    var name = row[nameIdx] ? row[nameIdx].toString().trim() : '';
+    var pOur = parseFloat(row[priceOurIdx]) || 0;
+    var pClient = parseFloat(row[priceClientIdx]) || 0;
+    
+    if (!ident || !name) continue;
+    
+    var genId = 'item_' + i;
+    var idLower = ident.toLowerCase();
+    
+    if (idLower === 'видеомонитор' || idLower === 'монитор') {
+      parsedData.monitors.push({ id: genId, name: name, price: pOur });
+    } 
+    else if (idLower.indexOf('доп. оборудование') !== -1 || idLower === 'доп') {
+      parsedData.extra.push({ id: genId, name: name, price: pOur });
+    }
+    else if (idLower.indexOf('комплект') !== -1) {
+      parsedData.kits.push({ id: genId, name: name, price: pOur });
+    }
+    else {
+      var matchedId = null;
+      var group = null;
+      
+      if (ident === 'Стоимость работ по ВПП (с установкой камеры)' || idLower.indexOf('впп (с установкой камер') !== -1) { matchedId = 'm2No'; group = 'fullConnection'; }
+      else if (ident === 'Стоимость работ по ВПП (без установки камеры)' || idLower.indexOf('впп (без установки камер') !== -1) { matchedId = 'm2NoButCamera'; group = 'fullConnection'; }
+      else if (ident === 'Прокладка магистрали по этажам') { matchedId = 'vppFloor'; group = 'fullConnection'; }
+      else if (ident === 'Скидка за МСК/МСЦ') { matchedId = 'mskDiscount'; group = 'fullConnection'; }
+      else if (ident === 'Стоимость работ по установке видеомонитора с подключением на этаже') { matchedId = 'monitorInstall'; group = 'fullConnection'; }
+      else if (ident === 'Замена адаптированного монитора') { matchedId = 'replaceAdapted'; group = 'replacement'; }
+      else if (ident === 'Замена неадаптированного монитора') { matchedId = 'replaceNonAdapted'; group = 'replacement'; }
+      else if (ident === 'Установка доп. оборудования') { matchedId = 'extraInstall'; group = 'extraInstall'; }
+      
+      if (matchedId && group) {
+        parsedData.works[group].push({ id: matchedId, name: name, our: pOur, client: pClient });
+      }
+    }
+  }
+  
+  return JSON.stringify(parsedData);
+}
+
+/* ----------------- МОДУЛЬ «КОММУНИКАЦИИ» ----------------- */
+function getCommunications(dealId) {
+  try {
+    if (!dealId) return { success: true, rows: [] };
+    const sh = getCachedSheet('communicationsSheet', SHEET_NAMES.COMMUNICATIONS);
+    if (!sh) return { success: true, rows: [] };
+    
+    const { headers, map } = getCachedHeaders(sh);
+    const lastRow = sh.getLastRow();
+    if (lastRow < 2) return { success: true, rows: [] };
+    
+    const data = sh.getRange(2, 1, lastRow - 1, headers.length).getValues();
+    const rows = [];
+    const dealColIdx = map['id сделки'];
+    
+    if (dealColIdx === undefined) return { success: true, rows: [] };
+    
+    for (let i = 0; i < data.length; i++) {
+      if (String(data[i][dealColIdx]).trim() === String(dealId).trim()) {
+        const rowObj = {};
+        headers.forEach((h, c) => {
+          rowObj[h] = formatValue(data[i][c]);
+        });
+        rowObj.__rowNum = i + 2;
+        rows.push(rowObj);
+      }
+    }
+    return { success: true, rows: rows };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+}
+
+function addCommunication(obj) {
+  try {
+    SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const dealId = findValueInObject(obj, "id сделки");
+    const userId = findValueInObject(obj, "userid") || "system";
+
+    if (dealId && userId && userId !== 'system') {
+      const mainSh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN, ['все обращения']);
+      if (mainSh) {
+        const { headers: mainHeaders, map: mainMap } = getCachedHeaders(mainSh);
+        const dealRowNum = findRowNumberById(mainSh, 'id сделки', dealId, mainMap);
+        if (dealRowNum) {
+          const dealRowValues = mainSh.getRange(dealRowNum, 1, 1, mainHeaders.length).getValues()[0];
+          if (!canUserModifyDealRow(dealRowValues, mainMap, userId)) {
+            throw new Error('Нет прав на добавление коммуникации в чужую сделку.');
+          }
+        }
+      }
+    }
+
+    let sh = getCachedSheet('communicationsSheet', SHEET_NAMES.COMMUNICATIONS);
+    const commHeaders = ["ID сделки", "Дата коммуникации", "ФИО ответственного менеджера", "Тип коммуникации", "Комментарий", "Дата следующей коммуникации", "ID коммуникации"];
+    
+    if (!sh) {
+      sh = ss.insertSheet(SHEET_NAMES.COMMUNICATIONS[0]);
+      sh.getRange(1, 1, 1, commHeaders.length).setValues([commHeaders]).setFontWeight("bold");
+      _EXEC_SHEETS['communicationsSheet'] = sh;
+    }
+    
+    const { headers } = getCachedHeaders(sh);
+    
+    if (!obj["ID коммуникации"]) {
+      obj["ID коммуникации"] = generateUniqueId('comm_');
+    }
+    
+    const rowArr = headers.map(h => {
+      const key = String(h || '').trim().toLowerCase();
+      const val = findValueInObject(obj, key);
+      if (key.includes('дата')) {
+        return parseDateForWrite(val);
+      }
+      return parseValueForWrite(val);
+    });
+    
+    sh.appendRow(rowArr);
+    SpreadsheetApp.flush();
+    
+    if (dealId) {
+      logHistory('deal', dealId, userId, 'Добавлена коммуникация: ' + (obj["Комментарий"] || ''));
+      syncDealCallDates(dealId);
+    }
+    
+    return { success: true, createdId: obj["ID коммуникации"] };
+  } catch (e) {
+    return { success: false, error: e.message };
+  } finally {
+    SCRIPT_LOCK.releaseLock();
+  }
+}
+
+function syncDealCallDates(dealId) {
+  if (!dealId) return;
+  const commSh = getCachedSheet('communicationsSheet', SHEET_NAMES.COMMUNICATIONS);
+  if (!commSh) return;
+  
+  const { headers: commHeaders, map: commMap } = getCachedHeaders(commSh);
+  const dealIdx = commMap['id сделки'];
+  const dateIdx = commMap['дата коммуникации'];
+  const nextDateIdx = commMap['дата следующей коммуникации'];
+  
+  if (dealIdx === undefined || dateIdx === undefined || nextDateIdx === undefined) return;
+  
+  const commLastRow = commSh.getLastRow();
+  if (commLastRow < 2) return;
+  
+  const commData = commSh.getRange(2, 1, commLastRow - 1, commHeaders.length).getValues();
+  
+  let latestDate = null;
+  let latestNextDate = null;
+  
+  for (let i = 0; i < commData.length; i++) {
+    if (String(commData[i][dealIdx]).trim() === String(dealId).trim()) {
+      const dComm = commData[i][dateIdx];
+      const dNext = commData[i][nextDateIdx];
+      
+      if (dComm instanceof Date) {
+        if (!latestDate || dComm > latestDate) {
+          latestDate = dComm;
+        }
+      }
+      if (dNext instanceof Date) {
+        if (!latestNextDate || dNext > latestNextDate) {
+          latestNextDate = dNext;
+        }
+      }
+    }
+  }
+  
+  const mainSh = getCachedSheet('mainSheet', SHEET_NAMES.MAIN, ['все обращения']);
+  if (!mainSh) return;
+  const { map: mainMap } = getCachedHeaders(mainSh);
+  
+  const rNum = findRowNumberById(mainSh, 'id сделки', dealId, mainMap);
+  if (!rNum) return;
+  
+  const lastCallColIdx = mainMap['дата последнего звонка'];
+  const nextCallColIdx = mainMap['дата следующего звонка'];
+  
+  if (lastCallColIdx !== undefined && latestDate) {
+    mainSh.getRange(rNum, lastCallColIdx + 1).setValue(latestDate);
+  }
+  if (nextCallColIdx !== undefined && latestNextDate) {
+    mainSh.getRange(rNum, nextCallColIdx + 1).setValue(latestNextDate);
+  }
+  SpreadsheetApp.flush();
+}

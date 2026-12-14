@@ -1,0 +1,1413 @@
+/**
+ * Основная функция получения данных для дашборда аналитики.
+ * Собирает все метрики за один вызов, включая архивные данные, чтобы ускорить загрузку.
+ */
+function getDashboardData(clientFilters) {
+  var response = {
+    success: true,
+    sales: {},
+    leads: {},
+    tables: {},
+    filters: {},
+    errors: []
+  };
+
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    
+    // 1. Получаем данные со всех основных, архивных и дополнительных листов
+    var sheetSales = getSheetData(ss, 'Продажи');
+    var sheetArchiveSales = getSheetData(ss, 'Архив продаж');
+    var sheetLeads = getSheetData(ss, 'Все обращения');
+    var sheetArchiveLeads = getSheetData(ss, 'Архив');
+    var sheetPlan = getSheetData(ss, 'План факт');
+    var sheetKeysInOffice = getSheetData(ss, 'Продажи ключей в офисе');
+    var sheetComms = getSheetData(ss, 'Коммуникации');
+
+    if (!sheetSales.data || !sheetLeads.data) {
+      throw new Error('Не найдены необходимые листы ("Продажи" или "Все обращения"). Проверьте структуру таблиц.');
+    }
+
+    // 2. Парсим фильтры от клиента
+    var filters = parseFilters(clientFilters);
+
+    // 3. Обработка Вкладки "ПРОДАЖИ" (передаем активные и архивные продажи)
+    response.sales = processSalesTab(sheetSales, sheetArchiveSales, sheetPlan, filters);
+
+    // 4. Обработка Вкладки "ЛИДЫ" (передаем активные и архивные обращения)
+    response.leads = processLeadsTab(sheetLeads, sheetArchiveLeads, filters);
+    
+    // Расчет данных для Воронки Продаж
+    response.leads.funnel = processFunnelData(sheetSales, sheetArchiveSales, sheetLeads, sheetArchiveLeads, sheetKeysInOffice, filters);
+
+    // 5. Обработка Вкладки "ТАБЛИЦЫ" (отчет "Операции СОРК" + "Результат отработки")
+    response.tables = processTablesTab(
+      sheetLeads,
+      sheetArchiveLeads,
+      sheetComms,
+      sheetSales,
+      sheetArchiveSales,
+      sheetKeysInOffice,
+      filters
+    );
+
+    // 6. Опции для выпадающих списков (собираем уникальные элементы со всех листов)
+    response.filterOptions = getFilterOptions(
+      sheetSales,
+      sheetArchiveSales,
+      sheetLeads,
+      sheetArchiveLeads,
+      sheetComms,
+      sheetKeysInOffice
+    );
+
+  } catch (e) {
+    response.success = false;
+    response.error = e.toString() + " (Stack: " + e.stack + ")";
+  }
+
+  return response;
+}
+
+// --- Логика обработки фактической выручки из таблиц продаж и архивов ---
+function getActualRevenueByMonth(sheetSales, sheetArchive, filters) {
+  var monthlyRevenues = {};
+  
+  var processSheet = function(sheetObj) {
+    if (!sheetObj || !sheetObj.data || sheetObj.data.length === 0) return;
+    var data = sheetObj.data;
+    var headers = sheetObj.headers;
+    
+    var colDate = findCol(headers, ['дата подключения']);
+    var colRevenue = findCol(headers, ['общая стоимость продажи', 'стоимость']);
+    var colDept = findCol(headers, ['подразделение']);
+    var colGroup = findCol(headers, ['группа услуг']);
+    var colManager = findCol(headers, ['фио ответственного менеджера', 'менеджер']);
+    
+    if (colDate === -1 || colRevenue === -1) return;
+    
+    data.forEach(function(row) {
+      var date = parseDate(row[colDate]);
+      if (!isValidDate(date, filters)) return;
+      
+      var dept = String(row[colDept] || '').trim();
+      var manager = String(row[colManager] || '').trim();
+      var group = String(row[colGroup] || '').trim();
+      
+      if (!checkFilter(filters.managers, manager)) return;
+      if (!checkFilter(filters.groups, group)) return;
+      if (!checkFilter(filters.depts, dept)) return;
+      
+      var rev = parseNum(row[colRevenue]);
+      var monthKey = formatDate(date, 'yyyy-MM');
+      
+      monthlyRevenues[monthKey] = (monthlyRevenues[monthKey] || 0) + rev;
+    });
+  };
+  
+  processSheet(sheetSales);
+  processSheet(sheetArchive);
+  
+  return monthlyRevenues;
+}
+
+// --- Логика обработки Продаж (активные + архивные продажи) ---
+function processSalesTab(sheetObj, sheetArchiveObj, planObj, filters) {
+  var stats = {
+    totalRevenue: 0,
+    revenuePO: 0, // ОТО + ОРК
+    deptRevenue: {}, // {dept: amount}
+    groupsStats: {}, // {group: amount}
+    managerStats: {}, // {manager: {revenue, count}}
+    sourceStats: {}, // {source: count}
+    salesByMonth: {}, // {yyyy-MM: {revenue, count, dateObj}}
+    revenueByMonthForME: {} // {yyyy-MM: revenue}
+  };
+
+  var processRows = function(sObj) {
+    if (!sObj || !sObj.data || sObj.data.length === 0) return;
+    var data = sObj.data;
+    var headers = sObj.headers;
+
+    var colDate = findCol(headers, ['дата подключения']);
+    var colRevenue = findCol(headers, ['общая стоимость продажи', 'стоимость']);
+    var colDept = findCol(headers, ['подразделение']);
+    var colGroup = findCol(headers, ['группа услуг']);
+    var colManager = findCol(headers, ['фио ответственного менеджера', 'менеджер']);
+    var colSource = findCol(headers, ['источник клиента', 'источник']);
+
+    if (colDate === -1 || colRevenue === -1) return;
+
+    data.forEach(function(row) {
+      var date = parseDate(row[colDate]);
+      if (!isValidDate(date, filters)) return;
+
+      var dept = String(row[colDept] || '').trim();
+      var manager = String(row[colManager] || '').trim();
+      var group = String(row[colGroup] || '').trim();
+      
+      if (!checkFilter(filters.managers, manager)) return;
+      if (!checkFilter(filters.groups, group)) return;
+      if (!checkFilter(filters.depts, dept)) return;
+
+      var rev = parseNum(row[colRevenue]);
+      var source = String(row[colSource] || 'Не указан').trim();
+
+      // Агрегация
+      stats.totalRevenue += rev;
+      
+      // Выручка ПО (ОТО/ОРК)
+      if (dept.toUpperCase() === 'ОТО' || dept.toUpperCase() === 'ОРК') {
+        stats.revenuePO += rev;
+      }
+
+      // По подразделениям
+      if (dept) {
+        stats.deptRevenue[dept] = (stats.deptRevenue[dept] || 0) + rev;
+      }
+
+      // По группам
+      if (group) {
+        stats.groupsStats[group] = (stats.groupsStats[group] || 0) + rev;
+      }
+
+      // По менеджерам (только для подразделений ОТО и ОРК)
+      if (manager && (dept.toUpperCase() === 'ОТО' || dept.toUpperCase() === 'ОРК')) {
+        if (!stats.managerStats[manager]) stats.managerStats[manager] = {revenue: 0, count: 0};
+        stats.managerStats[manager].revenue += rev;
+        stats.managerStats[manager].count++;
+      }
+
+      // По источникам
+      if (source) {
+        stats.sourceStats[source] = (stats.sourceStats[source] || 0) + 1;
+      }
+
+      // Динамика по месяцам
+      var monthKey = formatDate(date, 'yyyy-MM');
+      if (!stats.salesByMonth[monthKey]) {
+        stats.salesByMonth[monthKey] = { revenue: 0, count: 0, dateSort: date.getTime() };
+      }
+      stats.salesByMonth[monthKey].revenue += rev;
+      stats.salesByMonth[monthKey].count++;
+
+      stats.revenueByMonthForME[monthKey] = (stats.revenueByMonthForME[monthKey] || 0) + rev;
+    });
+  };
+
+  // Пробегаем сначала по текущим продажам, затем по архивным
+  processRows(sheetObj);
+  processRows(sheetArchiveObj);
+
+  // Расчет Выручка на МЕ
+  var meData = [];
+  if (planObj && planObj.data) {
+    var pData = planObj.data;
+    var pHeaders = planObj.headers;
+
+    // 1. Точный поиск столбца "МЕ" (поддержка кириллицы, латиницы и смешанной раскладки),
+    // чтобы не зацепить по подстроке столбцы вроде "Менеджер" или "Месяц"
+    var colP_ME = findExactCol(pHeaders, ['ме', 'me', 'mе', 'мe']);
+    if (colP_ME === -1) {
+      colP_ME = findCol(pHeaders, ['ме', 'me']);
+    }
+
+    // 2. Поиск столбца "Период": если сразу слева от "МЕ" есть столбец "Период"
+    // (формат таблицы "Период | МЕ", в том числе как отдельная мини-таблица справа на листе), берем его
+    var colP_Date = -1;
+    if (colP_ME > 0 && pHeaders[colP_ME - 1] && pHeaders[colP_ME - 1].indexOf('период') !== -1) {
+      colP_Date = colP_ME - 1;
+    } else {
+      colP_Date = findCol(pHeaders, ['период']);
+    }
+
+    var colP_Fio = findCol(pHeaders, ['фио']);
+    var isSeparateMeTable = (colP_ME > 0 && colP_Date === colP_ME - 1);
+
+    var meMap = {};
+    if (colP_Date !== -1 && colP_ME !== -1) {
+      pData.forEach(function(row) {
+        // Если "Период" общий с таблицей План/Факт, пропускаем строки "Итого"
+        if (!isSeparateMeTable && colP_Fio !== -1) {
+          var fioVal = String(row[colP_Fio] || '').toLowerCase();
+          if (fioVal.indexOf('итого') !== -1) return;
+        }
+
+        var d = parseDate(row[colP_Date]);
+        var meVal = parseNum(row[colP_ME]);
+        if (d && meVal > 0) {
+          var k = formatDate(d, 'yyyy-MM');
+          // МЕ — это показатель базы за месяц (например, 86501), поэтому берем значение без суммирования дублей
+          if (!meMap[k]) {
+            meMap[k] = meVal;
+          }
+        }
+      });
+    }
+
+    Object.keys(stats.revenueByMonthForME).sort().forEach(function(key) {
+      var revenue = stats.revenueByMonthForME[key];
+      var meCount = meMap[key] || 0;
+      var val = meCount > 0 ? parseFloat((revenue / meCount).toFixed(2)) : 0;
+      
+      meData.push({
+        monthKey: key,
+        value: val,
+        meCount: meCount,
+        revenue: revenue
+      });
+    });
+  }
+
+  // Расчет План факт на основании листов Продажи и Архив продаж
+  var actualRevenues = getActualRevenueByMonth(sheetObj, sheetArchiveObj, filters);
+  var planFactReport = processPlanFact(planObj, actualRevenues, filters);
+
+  return {
+    kpi: stats,
+    meChart: meData,
+    planFact: planFactReport
+  };
+}
+
+/**
+ * Логика обработки Воронки продаж
+ */
+function processFunnelData(sheetSales, sheetArchiveSales, sheetLeads, sheetArchiveLeads, sheetKeysInOffice, filters) {
+  var dataByMgrAndChannel = {}; 
+  var channelsSet = {};
+
+  // Ограничиваем воронку по умолчанию подразделением ОРК, если фильтр не задан пользователем
+  var funnelDepts = (filters.depts && filters.depts.length > 0) ? filters.depts : ['ОРК'];
+
+  function getMgrAndChannel(row, headers, defaultChannel) {
+    var colMgr = findCol(headers, ['фио ответственного менеджера', 'менеджер']);
+    var colChan = findCol(headers, ['канал коммуникации с клиентом', 'канал']);
+    var mgr = colMgr > -1 ? String(row[colMgr] || '').trim() : 'Не указан';
+    var chan = (colChan > -1 && row[colChan]) ? String(row[colChan]).trim() : (defaultChannel || 'Нет канала');
+    if (!mgr) mgr = 'Не указан';
+
+    // Нормализация канала коммуникации для слияния "Новый визит в офисе" и "Новый визит в офис"
+    if (chan === 'Новый визит в офисе') {
+      chan = 'Новый визит в офис';
+    }
+    return { manager: mgr, channel: chan };
+  }
+
+  // --- Собираем реестр обращений для дедупликации ---
+  // Дубль считается по совпадению: Адрес + Дата обращения + ФИО ответственного менеджера
+  var leadsLookup = {};
+  var sheetsToLookup = [sheetLeads, sheetArchiveLeads];
+  sheetsToLookup.forEach(function(sheetObj) {
+    if (!sheetObj || !sheetObj.data || sheetObj.data.length === 0) return;
+    var data = sheetObj.data;
+    var headers = sheetObj.headers;
+
+    var colAddr = findCol(headers, ['адрес']);
+    var colDateReq = findCol(headers, ['дата обращения']);
+    var colMgr = findCol(headers, ['фио ответственного менеджера']);
+
+    if (colAddr === -1 || colDateReq === -1 || colMgr === -1) return;
+
+    data.forEach(function(row) {
+      var addr = String(row[colAddr] || '').trim().toLowerCase();
+      var dReq = parseDate(row[colDateReq]);
+      if (!dReq) return;
+      var dStr = formatDate(dReq, 'yyyy-MM-dd');
+      var mgr = String(row[colMgr] || '').trim().toLowerCase();
+
+      var key = addr + '_' + dStr + '_' + mgr;
+      leadsLookup[key] = true;
+    });
+  });
+
+  // 1. Сбор "Всего лидов за период" и "Выход на продажу" (из листов обращений и продаж)
+  var sheetsForLeadsAndProgress = [sheetSales, sheetArchiveSales, sheetLeads, sheetArchiveLeads];
+  sheetsForLeadsAndProgress.forEach(function(sheetObj) {
+    if (!sheetObj || !sheetObj.data || sheetObj.data.length === 0) return;
+    var data = sheetObj.data;
+    var headers = sheetObj.headers;
+
+    var colDateReq = findCol(headers, ['дата обращения']);
+    var colRefuse = findCol(headers, ['причина отказа']);
+    var colStatus = findCol(headers, ['статус заявки', 'статус']);
+    var colDept = findCol(headers, ['подразделение']);
+
+    if (colDateReq === -1) return;
+
+    data.forEach(function(row) {
+      var dReq = parseDate(row[colDateReq]);
+      if (!isValidDate(dReq, filters)) return;
+
+      var meta = getMgrAndChannel(row, headers, 'Нет канала');
+      var mgr = meta.manager;
+      var chan = meta.channel;
+      var dept = colDept > -1 ? String(row[colDept] || '').trim() : '';
+
+      if (!checkFilter(filters.managers, mgr)) return;
+      if (!checkFilter(funnelDepts, dept)) return; // Применяем фильтр подразделений (ОРК по умолчанию)
+
+      if (!dataByMgrAndChannel[mgr]) {
+        dataByMgrAndChannel[mgr] = {};
+      }
+      if (!dataByMgrAndChannel[mgr][chan]) {
+        dataByMgrAndChannel[mgr][chan] = { totalLeads: 0, progressToSales: 0, deals: 0 };
+      }
+      channelsSet[chan] = true;
+
+      // Всего лидов за период
+      dataByMgrAndChannel[mgr][chan].totalLeads++;
+
+      // Выход на продажу (Исключаем «Не предлагали» в Причина отказа, а также исключаем статусы Выполнена, Создана заявка в спектр, На подключении)
+      var refuseVal = colRefuse > -1 ? String(row[colRefuse] || '').trim() : '';
+      var statusVal = colStatus > -1 ? String(row[colStatus] || '').trim() : '';
+
+      var isExcludeRefuse = (refuseVal.toLowerCase() === 'не предлагали');
+      var isExcludeStatus = (['выполнена', 'создана заявка в спектр', 'на подключении'].indexOf(statusVal.toLowerCase()) !== -1);
+
+      if (!isExcludeRefuse && !isExcludeStatus) {
+        dataByMgrAndChannel[mgr][chan].progressToSales++;
+      }
+    });
+  });
+
+  // 1.1 Добавление данных из вкладки "Продажи ключей в офисе" к "Всего лидов" без дубликатов
+  if (sheetKeysInOffice && sheetKeysInOffice.data && sheetKeysInOffice.data.length > 0) {
+    var data = sheetKeysInOffice.data;
+    var headers = sheetKeysInOffice.headers;
+
+    var colDateSale = findCol(headers, ['дата продажи']);
+    var colDept = findCol(headers, ['подразделение']);
+    var colAddr = findCol(headers, ['адрес']);
+    var colMgr = findCol(headers, ['фио ответственного менеджера']);
+
+    if (colDateSale !== -1) {
+      data.forEach(function(row) {
+        var dSale = parseDate(row[colDateSale]);
+        if (!isValidDate(dSale, filters)) return;
+
+        // По умолчанию используем стандартизированный канал "Новый визит в офис"
+        var meta = getMgrAndChannel(row, headers, 'Новый визит в офис');
+        var mgr = meta.manager;
+        var chan = 'Новый визит в офис'; 
+        
+        // Корректировка: так как подразделения нет, по умолчанию относим запись к "ОРК"
+        var dept = (colDept > -1 && row[colDept]) ? String(row[colDept]).trim() : 'ОРК';
+
+        if (!checkFilter(filters.managers, mgr)) return;
+        if (!checkFilter(funnelDepts, dept)) return;
+
+        // Проверка дублирования
+        var addr = colAddr > -1 ? String(row[colAddr] || '').trim().toLowerCase() : '';
+        var dStr = formatDate(dSale, 'yyyy-MM-dd');
+        var mgrLower = mgr.toLowerCase();
+        var key = addr + '_' + dStr + '_' + mgrLower;
+
+        // Если запись уже есть во вкладке "Все обращения"/"Архив", то пропускаем
+        if (leadsLookup[key]) return;
+
+        if (!dataByMgrAndChannel[mgr]) {
+          dataByMgrAndChannel[mgr] = {};
+        }
+        if (!dataByMgrAndChannel[mgr][chan]) {
+          dataByMgrAndChannel[mgr][chan] = { totalLeads: 0, progressToSales: 0, deals: 0 };
+        }
+        channelsSet[chan] = true;
+
+        // Приплюсовываем к общему количеству лидов и к успешным переходам (так как ключ фактически продан)
+        dataByMgrAndChannel[mgr][chan].totalLeads++;
+        dataByMgrAndChannel[mgr][chan].progressToSales++;
+      });
+    }
+  }
+
+  // 2. Сбор "Сделок" (вкладки Продажи и Архив продаж) по "Дата обращения"
+  var sheetsForSalesDeals = [sheetSales, sheetArchiveSales];
+  sheetsForSalesDeals.forEach(function(sheetObj) {
+    if (!sheetObj || !sheetObj.data || sheetObj.data.length === 0) return;
+    var data = sheetObj.data;
+    var headers = sheetObj.headers;
+
+    var colDateReq = findCol(headers, ['дата обращения']);
+    var colDept = findCol(headers, ['подразделение']);
+    if (colDateReq === -1) return;
+
+    data.forEach(function(row) {
+      var dReq = parseDate(row[colDateReq]);
+      if (!isValidDate(dReq, filters)) return;
+
+      var meta = getMgrAndChannel(row, headers, 'Нет канала');
+      var mgr = meta.manager;
+      var chan = meta.channel;
+      var dept = colDept > -1 ? String(row[colDept] || '').trim() : '';
+
+      if (!checkFilter(filters.managers, mgr)) return;
+      if (!checkFilter(funnelDepts, dept)) return;
+
+      if (!dataByMgrAndChannel[mgr]) {
+        dataByMgrAndChannel[mgr] = {};
+      }
+      if (!dataByMgrAndChannel[mgr][chan]) {
+        dataByMgrAndChannel[mgr][chan] = { totalLeads: 0, progressToSales: 0, deals: 0 };
+      }
+      channelsSet[chan] = true;
+
+      dataByMgrAndChannel[mgr][chan].deals++;
+    });
+  });
+
+  // 3. Сбор "Сделок" из вкладки "Продажи ключей в офисе" по "Дата продажи"
+  if (sheetKeysInOffice && sheetKeysInOffice.data && sheetKeysInOffice.data.length > 0) {
+    var data = sheetKeysInOffice.data;
+    var headers = sheetKeysInOffice.headers;
+
+    var colDateSale = findCol(headers, ['дата продажи']);
+    var colDept = findCol(headers, ['подразделение']);
+
+    if (colDateSale !== -1) {
+      data.forEach(function(row) {
+        var dSale = parseDate(row[colDateSale]);
+        if (!isValidDate(dSale, filters)) return;
+
+        // По умолчанию используем стандартизированный канал "Новый визит в офис"
+        var meta = getMgrAndChannel(row, headers, 'Новый визит в офис');
+        var mgr = meta.manager;
+        var chan = 'Новый визит в офис'; 
+        
+        // Корректировка: так как подразделения нет, по умолчанию относим запись к "ОРК"
+        var dept = (colDept > -1 && row[colDept]) ? String(row[colDept]).trim() : 'ОРК';
+
+        if (!checkFilter(filters.managers, mgr)) return;
+        if (!checkFilter(funnelDepts, dept)) return;
+
+        if (!dataByMgrAndChannel[mgr]) {
+          dataByMgrAndChannel[mgr] = {};
+        }
+        if (!dataByMgrAndChannel[mgr][chan]) {
+          dataByMgrAndChannel[mgr][chan] = { totalLeads: 0, progressToSales: 0, deals: 0 };
+        }
+        channelsSet[chan] = true;
+
+        dataByMgrAndChannel[mgr][chan].deals++;
+      });
+    }
+  }
+
+  // Вычисляем процентные доли рядом с количеством для вывода в таблицу сотрудников
+  Object.keys(dataByMgrAndChannel).forEach(function(mgr) {
+    Object.keys(dataByMgrAndChannel[mgr]).forEach(function(chan) {
+      var item = dataByMgrAndChannel[mgr][chan];
+      
+      // % выхода на продажу от Всего лидов
+      item.progressToSalesPct = item.totalLeads > 0 
+        ? parseFloat(((item.progressToSales / item.totalLeads) * 100).toFixed(2)) 
+        : 0;
+        
+      // % закрытых сделок от Всего лидов
+      item.dealsPct = item.totalLeads > 0 
+        ? parseFloat(((item.deals / item.totalLeads) * 100).toFixed(2)) 
+        : 0;
+    });
+  });
+
+  return {
+    byManager: dataByMgrAndChannel,
+    channels: Object.keys(channelsSet).sort()
+  };
+}
+
+// --- Логика обработки Лидов (активные + архивные обращения) ---
+function processLeadsTab(sheetObj, sheetArchiveObj, filters) {
+  var stats = {
+    totalDeals: 0,
+    potentialDeals: 0,
+    totalSales: 0,
+    conversionTotalCount: 0,
+    conversionSuccessCount: 0,
+    channels: {},
+    refusals: {},
+    sorkOps: {},
+    sorkDetails: [] 
+  };
+
+  var processRows = function(sObj) {
+    if (!sObj || !sObj.data || sObj.data.length === 0) return;
+    var data = sObj.data;
+    var headers = sObj.headers;
+
+    var colDateCreate = findCol(headers, ['дата обращения']);
+    var colDateMount = findCol(headers, ['дата подключения']);
+    var colStatus = findCol(headers, ['статус заявки', 'статус']);
+    var colChannel = findCol(headers, ['канал коммуникации с клиентом', 'канал']);
+    var colRefuse = findCol(headers, ['причина отказа']);
+    var colDept = findCol(headers, ['подразделение']);
+    var colManager = findCol(headers, ['фио ответственного менеджера']);
+    var colDateCall = findCol(headers, ['дата последнего звонка']);
+
+    data.forEach(function(row) {
+      var dCreate = parseDate(row[colDateCreate]);
+      var dMount = parseDate(row[colDateMount]);
+      var dCall = parseDate(row[colDateCall]);
+      
+      var status = String(row[colStatus] || '').trim();
+      var dept = String(row[colDept] || '').trim();
+      var manager = String(row[colManager] || '').trim();
+      var channel = String(row[colChannel] || '').trim();
+      var refuse = String(row[colRefuse] || '').trim();
+
+      if (!checkFilter(filters.managers, manager)) return;
+      if (!checkFilter(filters.depts, dept)) return; 
+      
+      if (isValidDate(dCreate, filters)) {
+        stats.totalDeals++;
+        if (status === 'Потенциальный') {
+          stats.potentialDeals++;
+        }
+        if (channel) stats.channels[channel] = (stats.channels[channel] || 0) + 1;
+        if (refuse) stats.refusals[refuse] = (stats.refusals[refuse] || 0) + 1;
+      }
+
+      if (isValidDate(dMount, filters)) {
+        if (status === 'Выполнена') {
+          stats.totalSales++;
+        }
+      }
+
+      if (isValidDate(dCreate, filters)) {
+         stats.conversionTotalCount++;
+         if (status === 'Выполнена') stats.conversionSuccessCount++;
+      }
+
+      if (dept.toUpperCase() === 'ОРК' || dept.toUpperCase() === 'ОТО') {
+         if (isValidDate(dCreate, filters)) {
+            var k = formatDate(dCreate, 'yyyy-MM-dd');
+            stats.sorkOps[k] = (stats.sorkOps[k] || 0) + 1;
+            stats.sorkDetails.push({
+              manager: manager,
+              channel: channel,
+              date: k,
+              status: status,
+              type: 'create'
+            });
+         }
+         if (isValidDate(dCall, filters)) {
+            var k = formatDate(dCall, 'yyyy-MM-dd');
+            stats.sorkOps[k] = (stats.sorkOps[k] || 0) + 1;
+            stats.sorkDetails.push({
+              manager: manager,
+              channel: channel,
+              date: k,
+              status: status,
+              type: 'call'
+            });
+         }
+      }
+    });
+  };
+
+  // Обрабатываем текущие обращения и архивные обращения
+  processRows(sheetObj);
+  processRows(sheetArchiveObj);
+
+  return stats;
+}
+
+// --- Логика для Таблиц (Сводные: новый отчёт "Операции СОРК" + "Результат отработки") ---
+function processTablesTab(sheetLeadsObj, sheetArchiveLeadsObj, sheetCommsObj, sheetSalesObj, sheetArchiveSalesObj, sheetKeysObj, filters) {
+  // 1. Новый управленческий отчёт «Операции СОРК» (Операции по сотрудникам ОРК/ОТО)
+  var sorkReport = processSorkOperationsReport(
+    sheetLeadsObj,
+    sheetArchiveLeadsObj,
+    sheetCommsObj,
+    sheetSalesObj,
+    sheetArchiveSalesObj,
+    sheetKeysObj,
+    filters
+  );
+
+  // 2. Сводная таблица 2 «Результат отработки» (активные + архивные обращения)
+  var pivotResult = {};
+  var uniqueStatuses = {};
+
+  var processResultRows = function(sObj) {
+    if (!sObj || !sObj.data || sObj.data.length === 0) return;
+    var data = sObj.data;
+    var headers = sObj.headers;
+    
+    var colCreate = findCol(headers, ['дата обращения']);
+    var colCall = findCol(headers, ['дата последнего звонка']);
+    var colManager = findCol(headers, ['фио ответственного менеджера']);
+    var colChannel = findCol(headers, ['канал коммуникации с клиентом', 'канал']);
+    var colStatus = findCol(headers, ['статус заявки', 'статус']);
+    var colDept = findCol(headers, ['подразделение']);
+
+    data.forEach(function(row) {
+      var dept = String(row[colDept] || '').trim();
+      if (dept.toUpperCase() !== 'ОРК' && dept.toUpperCase() !== 'ОТО') return;
+
+      var mgr = normalizeSpaces(row[colManager]);
+      if (!mgr) return; 
+      if (!checkFilter(filters.managers, mgr)) return;
+
+      var ch = String(row[colChannel] || 'Нет канала').trim();
+      var st = String(row[colStatus] || 'Без статуса').trim();
+
+      var dates = [];
+      var d1 = parseDate(row[colCreate]);
+      if (isValidDate(d1, filters)) dates.push(d1);
+      var d2 = parseDate(row[colCall]);
+      if (isValidDate(d2, filters)) dates.push(d2);
+
+      dates.forEach(function(d) {
+        uniqueStatuses[st] = true;
+        if (!pivotResult[mgr]) pivotResult[mgr] = {};
+        if (!pivotResult[mgr][ch]) pivotResult[mgr][ch] = {};
+        pivotResult[mgr][ch][st] = (pivotResult[mgr][ch][st] || 0) + 1;
+      });
+    });
+  };
+
+  processResultRows(sheetLeadsObj);
+  processResultRows(sheetArchiveLeadsObj);
+
+  return {
+    sorkReport: sorkReport,
+    pivotResult: pivotResult,
+    dates: sorkReport.days || [],
+    statuses: Object.keys(uniqueStatuses).sort()
+  };
+}
+
+/**
+ * Движок расчёта управленческого отчёта «Операции СОРК» (Операции по сотрудникам ОРК/ОТО).
+ * Источники: Все обращения (+ Архив), Коммуникации, Продажи (+ Архив продаж), Продажи ключей в офисе.
+ */
+function processSorkOperationsReport(sheetLeadsObj, sheetArchiveLeadsObj, sheetCommsObj, sheetSalesObj, sheetArchiveSalesObj, sheetKeysObj, filters) {
+  var SORK_CHANNELS = [
+    'Исходящий звонок',
+    'Новый визит в офис',
+    'Входящий звонок',
+    'Входящий в мессенджеры',
+    'Заявка ОТО в момент подключения УВБ'
+  ];
+
+  var SORK_SERVICES = [
+    'УВБ',
+    'АП',
+    'ИД',
+    'Ключи СУ МКД',
+    'Платный ремонт МКД',
+    'СУ ВБ',
+    'Ключи в офисе'
+  ];
+
+  var DAILY_PLAN_DEFAULT = 50;
+
+  // Базовые подразделения для отчёта (если пользователь не задал фильтр подразделений явно)
+  var targetDepts = (filters.depts && filters.depts.length > 0) ? filters.depts : ['ОРК', 'ОТО'];
+  var targetDeptsUpper = targetDepts.map(function(d) { return String(d || '').trim().toUpperCase(); });
+
+  function isAllowedDept(deptVal) {
+    var d = String(deptVal || '').trim().toUpperCase();
+    if (!d) return false;
+    return targetDeptsUpper.indexOf(d) !== -1;
+  }
+
+  function normalizeSorkChannel(raw) {
+    var s = normalizeSpaces(raw);
+    if (!s) return null;
+    var low = s.toLowerCase();
+    if (low === 'новый визит в офисе') return 'Новый визит в офис';
+    if (low === 'входящие мессенджеры') return 'Входящий в мессенджеры';
+    for (var i = 0; i < SORK_CHANNELS.length; i++) {
+      if (SORK_CHANNELS[i].toLowerCase() === low) return SORK_CHANNELS[i];
+    }
+    return null;
+  }
+
+  function normalizeSorkService(raw) {
+    var s = normalizeSpaces(raw);
+    if (!s) return null;
+    var low = s.toLowerCase();
+    for (var i = 0; i < SORK_SERVICES.length; i++) {
+      if (SORK_SERVICES[i].toLowerCase() === low) return SORK_SERVICES[i];
+    }
+    return null;
+  }
+
+  // Карта ежедневных данных: rawByMgr[mgr][dateKey]
+  var rawByMgr = {};
+  var observedDateKeys = {};
+
+  function ensureMgrDay(mgr, dateKey) {
+    observedDateKeys[dateKey] = true;
+    if (!rawByMgr[mgr]) rawByMgr[mgr] = {};
+    if (!rawByMgr[mgr][dateKey]) {
+      var opsByChan = {};
+      var salesByChan = {};
+      SORK_CHANNELS.forEach(function(c) {
+        opsByChan[c] = 0;
+        salesByChan[c] = 0;
+      });
+      var revBySvc = {};
+      SORK_SERVICES.forEach(function(s) {
+        revBySvc[s] = 0;
+      });
+      rawByMgr[mgr][dateKey] = {
+        opsByChannel: opsByChan,
+        salesCount: 0,
+        salesByChannel: salesByChan,
+        revenueByService: revBySvc
+      };
+    }
+    return rawByMgr[mgr][dateKey];
+  }
+
+  // Если менеджер выбран явно в фильтре, гарантируем его наличие в отчёте
+  if (filters.managers && filters.managers.length > 0) {
+    filters.managers.forEach(function(m) {
+      var cleanM = normalizeSpaces(m);
+      if (cleanM && !rawByMgr[cleanM]) rawByMgr[cleanM] = {};
+    });
+  }
+
+  // 1. Источник «Все обращения» (+ «Архив») -> Операции по каналам
+  [sheetLeadsObj, sheetArchiveLeadsObj].forEach(function(sheetObj) {
+    if (!sheetObj || !sheetObj.data || sheetObj.data.length === 0) return;
+    var headers = sheetObj.headers;
+    var colDateReq = findCol(headers, ['дата обращения']);
+    var colChan = findCol(headers, ['канал коммуникации с клиентом', 'канал']);
+    var colMgr = findCol(headers, ['фио ответственного менеджера', 'менеджер']);
+    var colDept = findCol(headers, ['подразделение']);
+
+    if (colDateReq === -1 || colMgr === -1) return;
+
+    sheetObj.data.forEach(function(row) {
+      var dReq = parseDate(row[colDateReq]);
+      if (!isValidDate(dReq, filters)) return;
+
+      var dept = (colDept > -1 && row[colDept]) ? String(row[colDept]).trim() : 'ОРК';
+      if (!isAllowedDept(dept)) return;
+
+      var mgr = normalizeSpaces(row[colMgr]);
+      if (!mgr || !checkFilter(filters.managers, mgr)) return;
+
+      var chan = normalizeSorkChannel(colChan > -1 ? row[colChan] : '');
+      if (!chan) return;
+
+      var dateKey = formatDate(dReq, 'yyyy-MM-dd');
+      var bucket = ensureMgrDay(mgr, dateKey);
+      bucket.opsByChannel[chan]++;
+    });
+  });
+
+  // 2. Источник «Коммуникации» -> Операции по каналам (учитываем календарный день)
+  if (sheetCommsObj && sheetCommsObj.data && sheetCommsObj.data.length > 0) {
+    var cHeaders = sheetCommsObj.headers;
+    var colCommDate = findCol(cHeaders, ['дата коммуникации', 'дата']);
+    var colCommMgr = findCol(cHeaders, ['фио ответственного менеджера', 'менеджер']);
+    var colCommType = findCol(cHeaders, ['тип коммуникации', 'канал коммуникации с клиентом', 'канал', 'тип']);
+    var colCommDept = findCol(cHeaders, ['подразделение']);
+
+    if (colCommDate !== -1 && colCommMgr !== -1 && colCommType !== -1) {
+      sheetCommsObj.data.forEach(function(row) {
+        var dComm = parseDate(row[colCommDate]);
+        if (!isValidDate(dComm, filters)) return;
+
+        var dept = (colCommDept > -1 && row[colCommDept]) ? String(row[colCommDept]).trim() : 'ОРК';
+        if (!isAllowedDept(dept)) return;
+
+        var mgr = normalizeSpaces(row[colCommMgr]);
+        if (!mgr || !checkFilter(filters.managers, mgr)) return;
+
+        var chan = normalizeSorkChannel(row[colCommType]);
+        if (!chan) return;
+
+        var dateKey = formatDate(dComm, 'yyyy-MM-dd');
+        var bucket = ensureMgrDay(mgr, dateKey);
+        bucket.opsByChannel[chan]++;
+      });
+    }
+  }
+
+  // 3. Источник «Продажи» (+ «Архив продаж») -> Количество продаж, Продажи по каналам, Выручка по 6 услугам
+  [sheetSalesObj, sheetArchiveSalesObj].forEach(function(sheetObj) {
+    if (!sheetObj || !sheetObj.data || sheetObj.data.length === 0) return;
+    var headers = sheetObj.headers;
+    var colChan = findCol(headers, ['канал коммуникации с клиентом', 'канал']);
+    var colDateConn = findCol(headers, ['дата подключения']);
+    var colMgr = findCol(headers, ['фио ответственного менеджера', 'менеджер']);
+    var colRev = findCol(headers, ['общая стоимость продажи', 'стоимость']);
+    var colGroup = findCol(headers, ['группа услуг']);
+    var colDept = findCol(headers, ['подразделение']);
+
+    if (colDateConn === -1 || colMgr === -1) return;
+
+    sheetObj.data.forEach(function(row) {
+      var dConn = parseDate(row[colDateConn]);
+      if (!isValidDate(dConn, filters)) return;
+
+      var dept = (colDept > -1 && row[colDept]) ? String(row[colDept]).trim() : '';
+      if (!isAllowedDept(dept)) return;
+
+      var mgr = normalizeSpaces(row[colMgr]);
+      if (!mgr || !checkFilter(filters.managers, mgr)) return;
+
+      var rawGroup = colGroup > -1 ? normalizeSpaces(row[colGroup]) : '';
+      if (!checkFilter(filters.groups, rawGroup)) return;
+
+      var dateKey = formatDate(dConn, 'yyyy-MM-dd');
+      var bucket = ensureMgrDay(mgr, dateKey);
+
+      // Правило 3: Количество продаж (шт.)
+      bucket.salesCount++;
+
+      // Правило 4: Продажи по каналам (шт.)
+      var chan = normalizeSorkChannel(colChan > -1 ? row[colChan] : '');
+      if (chan) {
+        bucket.salesByChannel[chan]++;
+      }
+
+      // Правило 5: Выручка по услугам (кроме "Ключи в офисе")
+      var svc = normalizeSorkService(rawGroup);
+      if (svc && svc !== 'Ключи в офисе') {
+        var rev = parseNum(colRev > -1 ? row[colRev] : 0);
+        bucket.revenueByService[svc] += rev;
+      }
+    });
+  });
+
+  // 4. Источник «Продажи ключей в офисе» -> +Операция ("Новый визит в офис"), +Продажа, +Выручка ("Ключи в офисе")
+  if (sheetKeysObj && sheetKeysObj.data && sheetKeysObj.data.length > 0) {
+    var kHeaders = sheetKeysObj.headers;
+    var colKeyDate = findCol(kHeaders, ['дата продажи', 'дата']);
+    var colKeySum = findCol(kHeaders, ['сумма', 'общая стоимость продажи', 'стоимость']);
+    var colKeyMgr = findCol(kHeaders, ['фио ответственного менеджера', 'менеджер']);
+    var colKeyDept = findCol(kHeaders, ['подразделение']);
+
+    if (colKeyDate !== -1 && colKeyMgr !== -1) {
+      sheetKeysObj.data.forEach(function(row) {
+        var dKeySale = parseDate(row[colKeyDate]);
+        if (!isValidDate(dKeySale, filters)) return;
+
+        var dept = (colKeyDept > -1 && row[colKeyDept]) ? String(row[colKeyDept]).trim() : 'ОРК';
+        if (!isAllowedDept(dept)) return;
+
+        var mgr = normalizeSpaces(row[colKeyMgr]);
+        if (!mgr || !checkFilter(filters.managers, mgr)) return;
+        if (!checkFilter(filters.groups, 'Ключи в офисе')) return;
+
+        var dateKey = formatDate(dKeySale, 'yyyy-MM-dd');
+        var bucket = ensureMgrDay(mgr, dateKey);
+        var sumVal = parseNum(colKeySum > -1 ? row[colKeySum] : 0);
+
+        bucket.opsByChannel['Новый визит в офис']++;
+        bucket.salesCount++;
+        bucket.salesByChannel['Новый визит в офис']++;
+        bucket.revenueByService['Ключи в офисе'] += sumVal;
+      });
+    }
+  }
+
+  // 5. Формирование непрерывной оси календарных дней и итоговых столбцов (Декады + Месяцы)
+  var days = buildCalendarDaysList(filters, observedDateKeys);
+  var columns = buildSorkColumns(days);
+
+  // Порядок менеджеров: приоритет у основных сотрудников ОРК, остальные — по алфавиту
+  var preferredOrder = ['Трошина Ю. А.', 'Деньгина Л. Н.', 'Вдовина Н. В.'];
+  var managers = Object.keys(rawByMgr).sort(function(a, b) {
+    var ia = preferredOrder.indexOf(a);
+    var ib = preferredOrder.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b, 'ru');
+  });
+
+  // 6. Расчёт показателей по всем столбцам (дни, декады, месяцы) для каждого менеджера и итогов ОРК
+  var byManager = {};
+  var orkTotals = { byCol: {} };
+
+  function createEmptyDayMetrics() {
+    var opsByChan = {};
+    var salesByChan = {};
+    SORK_CHANNELS.forEach(function(c) {
+      opsByChan[c] = 0;
+      salesByChan[c] = 0;
+    });
+    var revBySvc = {};
+    SORK_SERVICES.forEach(function(s) {
+      revBySvc[s] = 0;
+    });
+    return {
+      opsByChannel: opsByChan,
+      totalOps: 0,
+      salesCount: 0,
+      salesByChannel: salesByChan,
+      revenueByService: revBySvc,
+      totalRevenue: 0,
+      planOps: 0,
+      planPct: null,
+      efficiencyPct: null
+    };
+  }
+
+  function finalizeMetrics(m) {
+    m.totalOps = 0;
+    SORK_CHANNELS.forEach(function(c) {
+      m.totalOps += m.opsByChannel[c];
+    });
+    m.totalRevenue = 0;
+    SORK_SERVICES.forEach(function(s) {
+      m.totalRevenue += m.revenueByService[s];
+    });
+    m.planPct = m.planOps > 0 ? parseFloat(((m.totalOps / m.planOps) * 100).toFixed(2)) : null;
+    m.efficiencyPct = m.totalOps > 0 ? parseFloat(((m.salesCount / m.totalOps) * 100).toFixed(2)) : null;
+    return m;
+  }
+
+  managers.forEach(function(mgr) {
+    byManager[mgr] = { byCol: {} };
+    var mgrDays = rawByMgr[mgr] || {};
+
+    // Заполняем дневные столбцы
+    days.forEach(function(dateKey) {
+      var m = createEmptyDayMetrics();
+      var src = mgrDays[dateKey];
+      if (src) {
+        SORK_CHANNELS.forEach(function(c) {
+          m.opsByChannel[c] = src.opsByChannel[c] || 0;
+          m.salesByChannel[c] = src.salesByChannel[c] || 0;
+        });
+        m.salesCount = src.salesCount || 0;
+        SORK_SERVICES.forEach(function(s) {
+          m.revenueByService[s] = src.revenueByService[s] || 0;
+        });
+      }
+      m.planOps = DAILY_PLAN_DEFAULT;
+      byManager[mgr].byCol[dateKey] = finalizeMetrics(m);
+    });
+
+    // Агрегируем декады и месяцы от дневных столбцов
+    columns.forEach(function(col) {
+      if (col.type === 'day') return;
+      var agg = createEmptyDayMetrics();
+      col.dateKeys.forEach(function(dk) {
+        var dayData = byManager[mgr].byCol[dk];
+        if (!dayData) return;
+        SORK_CHANNELS.forEach(function(c) {
+          agg.opsByChannel[c] += dayData.opsByChannel[c];
+          agg.salesByChannel[c] += dayData.salesByChannel[c];
+        });
+        agg.salesCount += dayData.salesCount;
+        SORK_SERVICES.forEach(function(s) {
+          agg.revenueByService[s] += dayData.revenueByService[s];
+        });
+        agg.planOps += dayData.planOps;
+      });
+      byManager[mgr].byCol[col.key] = finalizeMetrics(agg);
+    });
+  });
+
+  // 7. Общий итоговый блок ОРК (внизу таблицы) по каждому столбцу
+  columns.forEach(function(col) {
+    var totOps = 0;
+    var totSales = 0;
+    var totRev = 0;
+    var totPlan = 0;
+
+    managers.forEach(function(mgr) {
+      var cell = byManager[mgr].byCol[col.key];
+      if (!cell) return;
+      totOps += cell.totalOps;
+      totSales += cell.salesCount;
+      totRev += cell.totalRevenue;
+      totPlan += cell.planOps;
+    });
+
+    orkTotals.byCol[col.key] = {
+      totalOps: totOps,
+      salesCount: totSales,
+      totalRevenue: totRev,
+      planOps: totPlan,
+      planPct: totPlan > 0 ? parseFloat(((totOps / totPlan) * 100).toFixed(2)) : null,
+      efficiencyPct: totOps > 0 ? parseFloat(((totSales / totOps) * 100).toFixed(2)) : null
+    };
+  });
+
+  return {
+    channels: SORK_CHANNELS,
+    services: SORK_SERVICES,
+    managers: managers,
+    dailyPlanDefault: DAILY_PLAN_DEFAULT,
+    days: days,
+    columns: columns,
+    byManager: byManager,
+    orkTotals: orkTotals
+  };
+}
+
+/**
+ * Построение непрерывного массива календарных дней yyyy-MM-dd для отчёта СОРК.
+ */
+function buildCalendarDaysList(filters, observedDateKeys) {
+  var start = filters.startDate ? new Date(filters.startDate.getTime()) : null;
+  var end = filters.endDate ? new Date(filters.endDate.getTime()) : null;
+
+  if (!start || !end) {
+    var keys = Object.keys(observedDateKeys).sort();
+    if (keys.length > 0) {
+      if (!start) start = parseDate(keys[0]);
+      if (!end) end = parseDate(keys[keys.length - 1]);
+    } else {
+      var now = new Date();
+      start = new Date(now.getFullYear(), now.getMonth(), 1);
+      end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    }
+  }
+
+  start.setHours(0, 0, 0, 0);
+  end.setHours(0, 0, 0, 0);
+
+  if (end < start) return [];
+
+  // Защита от случайного построения слишком длинного календаря (более 370 дней)
+  var diffDays = Math.round((end.getTime() - start.getTime()) / 86400000);
+  if (diffDays > 370) {
+    start = new Date(end.getFullYear(), end.getMonth(), 1);
+  }
+
+  var days = [];
+  var cur = new Date(start.getTime());
+  while (cur <= end) {
+    days.push(formatDate(cur, 'yyyy-MM-dd'));
+    cur.setDate(cur.getDate() + 1);
+  }
+  return days;
+}
+
+/**
+ * Построение столбцов календаря с вставкой 1/2/3 декад и итогов месяцев.
+ */
+function buildSorkColumns(days) {
+  var MONTH_NAMES = [
+    'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+    'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
+  ];
+
+  var columns = [];
+  var decadeBuckets = {}; // monthKey -> {1: [], 2: [], 3: []}
+  var monthBuckets = {};  // monthKey -> []
+  var emittedDecades = {}; // monthKey + '_' + decade -> true
+
+  days.forEach(function(dk, idx) {
+    var parts = dk.split('-');
+    var year = parseInt(parts[0], 10);
+    var month = parseInt(parts[1], 10);
+    var dayNum = parseInt(parts[2], 10);
+    var monthKey = parts[0] + '-' + parts[1];
+    var decade = dayNum <= 10 ? 1 : (dayNum <= 20 ? 2 : 3);
+    var lastDayOfMonth = new Date(year, month, 0).getDate();
+
+    if (!decadeBuckets[monthKey]) decadeBuckets[monthKey] = { 1: [], 2: [], 3: [] };
+    if (!monthBuckets[monthKey]) monthBuckets[monthKey] = [];
+
+    decadeBuckets[monthKey][decade].push(dk);
+    monthBuckets[monthKey].push(dk);
+
+    columns.push({
+      key: dk,
+      type: 'day',
+      label: parts[2] + '.' + parts[1],
+      fullDate: dk,
+      monthKey: monthKey,
+      decade: decade
+    });
+
+    var nextDk = idx + 1 < days.length ? days[idx + 1] : null;
+    var isLastDayInMonthSlice = !nextDk || nextDk.substring(0, 7) !== monthKey;
+
+    // Вставка декады после 10, 20, последнего дня месяца или конца среза месяца
+    if (dayNum === 10 || dayNum === 20 || dayNum === lastDayOfMonth || isLastDayInMonthSlice) {
+      var decKey = monthKey + '_D' + decade;
+      if (!emittedDecades[decKey]) {
+        emittedDecades[decKey] = true;
+        columns.push({
+          key: decKey,
+          type: 'decade',
+          label: decade + ' декада',
+          monthKey: monthKey,
+          decade: decade,
+          dateKeys: decadeBuckets[monthKey][decade].slice()
+        });
+      }
+    }
+
+    // Вставка итога месяца после 3 декады / последнего дня месяца / конца среза месяца
+    if (dayNum === lastDayOfMonth || isLastDayInMonthSlice) {
+      var shortYear = String(year).slice(-2);
+      columns.push({
+        key: monthKey + '_M',
+        type: 'month',
+        label: MONTH_NAMES[month - 1] + ' ' + shortYear,
+        monthKey: monthKey,
+        dateKeys: monthBuckets[monthKey].slice()
+      });
+    }
+  });
+
+  return columns;
+}
+
+function normalizeSpaces(v) {
+  return String(v || '').replace(/\s+/g, ' ').trim();
+}
+
+// --- План / Факт ---
+function processPlanFact(planObj, actualRevenues, filters) {
+  if (!planObj || !planObj.data) {
+    return { plan: 0, fact: 0, chartLabels: [], chartPlan: [], chartFact: [] };
+  }
+
+  var data = planObj.data;
+  var headers = planObj.headers;
+  var colPeriod = findCol(headers, ['период']);
+  var colPlan = findCol(headers, ['план']);
+  var colFio = findCol(headers, ['фио']);
+  var colDept = findCol(headers, ['подразделение']); 
+
+  var result = {
+    plan: 0,
+    fact: 0,
+    chartLabels: [],
+    chartPlan: [],
+    chartFact: []
+  };
+  
+  var byMonth = {};
+
+  // 1. Агрегация плановых значений
+  data.forEach(function(row) {
+    var d = parseDate(row[colPeriod]);
+    if (!isValidDate(d, filters)) return;
+
+    var dept = String(row[colDept]||'');
+    if (!checkFilter(filters.depts, dept)) return;
+
+    var fio = String(row[colFio]||'').toLowerCase();
+    if (fio.indexOf('итого') !== -1) return; 
+
+    var k = formatDate(d, 'yyyy-MM'); 
+
+    if (!byMonth[k]) {
+      byMonth[k] = { label: k, plan: 0, fact: 0, sort: d.getTime() };
+    }
+    
+    var p = parseNum(row[colPlan]);
+    byMonth[k].plan += p;
+    result.plan += p;
+  });
+
+  // 2. Объединение плановых периодов и фактических продаж из Продажи + Архив продаж
+  var allKeys = {};
+  Object.keys(byMonth).forEach(function(k) { allKeys[k] = true; });
+  Object.keys(actualRevenues).forEach(function(k) { allKeys[k] = true; });
+
+  var sortedKeys = Object.keys(allKeys).sort();
+  sortedKeys.forEach(function(k) {
+    var planVal = byMonth[k] ? byMonth[k].plan : 0;
+    var factVal = actualRevenues[k] || 0;
+    
+    result.chartLabels.push(k);
+    result.chartPlan.push(planVal);
+    result.chartFact.push(factVal);
+    
+    result.fact += factVal;
+  });
+
+  return result;
+}
+
+// --- Внутренний хелпер получения данных с листов ---
+function getSheetData(ss, name) {
+  var sheet = null;
+  
+  if (name === 'Продажи') {
+    sheet = getCachedSheet('salesSheet', [TARGET_SHEET_SALES, 'Продажи']);
+  } else if (name === 'Архив продаж') {
+    sheet = getCachedSheet('archiveSalesSheet', ['Архив продаж']);
+  } else if (name === 'Все обращения') {
+    sheet = getCachedSheet('mainSheet', SHEET_NAMES.MAIN);
+  } else if (name === 'Архив') {
+    sheet = getCachedSheet('archiveLeadsSheet', ['Архив']);
+  } else if (name === 'План факт') {
+    sheet = getCachedSheet('plansSheet', SHEET_NAMES.PLANS);
+  } else if (name === 'Коммуникации') {
+    sheet = getCachedSheet('commsSheet', ['Коммуникации']);
+  } else {
+    sheet = getCachedSheet(name, [name]);
+  }
+  
+  if (!sheet) return { data: null, headers: null };
+  
+  var range = sheet.getDataRange();
+  var values = range.getValues();
+  if (values.length < 1) return { data: [], headers: [] };
+  
+  var headers = values.shift().map(function(h) { return String(h || '').trim().toLowerCase(); });
+  return { data: values, headers: headers };
+}
+
+function findCol(headers, candidates) {
+  for (var i = 0; i < candidates.length; i++) {
+    var c = candidates[i].toLowerCase();
+    var idx = headers.indexOf(c);
+    if (idx !== -1) return idx;
+    
+    for (var j = 0; j < headers.length; j++) {
+       if (headers[j].indexOf(c) !== -1) return j;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Поиск столбца строго по точному совпадению заголовка (без поиска по подстроке).
+ */
+function findExactCol(headers, candidates) {
+  for (var i = 0; i < candidates.length; i++) {
+    var c = candidates[i].toLowerCase();
+    var idx = headers.indexOf(c);
+    if (idx !== -1) return idx;
+  }
+  return -1;
+}
+
+function parseFilters(f) {
+  var startDate = f && f.startDate ? parseDate(f.startDate) : null;
+  var endDate = f && f.endDate ? parseDate(f.endDate) : null;
+  
+  // Корректировка времени границ дат во избежание потери данных на границах суток
+  if (startDate) {
+    startDate.setHours(0, 0, 0, 0);
+  }
+  if (endDate) {
+    endDate.setHours(23, 59, 59, 999);
+  }
+  
+  return {
+    startDate: startDate,
+    endDate: endDate,
+    managers: f && f.selectedManagers ? f.selectedManagers : [],
+    groups: f && f.selectedGroups ? f.selectedGroups : [],
+    depts: f && f.selectedDepts ? f.selectedDepts : []
+  };
+}
+
+function isValidDate(dateObj, filters) {
+  if (!dateObj || isNaN(dateObj.getTime())) return false;
+  if (filters.startDate && dateObj < filters.startDate) return false;
+  if (filters.endDate && dateObj > filters.endDate) return false;
+  return true;
+}
+
+function checkFilter(filterList, value) {
+  if (!filterList || filterList.length === 0) return true;
+  return filterList.indexOf(value) !== -1;
+}
+
+function parseDate(v) {
+  if (!v) return null;
+  if (v instanceof Date) {
+    return isNaN(v.getTime()) ? null : v;
+  }
+  var s = String(v).trim();
+  // Поддержка форматов DD.MM.YYYY и DD.MM.YYYY HH:mm(:ss)
+  var mRu = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+  if (mRu) {
+    return new Date(
+      parseInt(mRu[3], 10),
+      parseInt(mRu[2], 10) - 1,
+      parseInt(mRu[1], 10),
+      mRu[4] ? parseInt(mRu[4], 10) : 0,
+      mRu[5] ? parseInt(mRu[5], 10) : 0,
+      mRu[6] ? parseInt(mRu[6], 10) : 0
+    );
+  }
+  // Поддержка форматов YYYY-MM-DD и YYYY-MM-DD(T| )HH:mm(:ss)
+  var mIso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+  if (mIso) {
+    return new Date(
+      parseInt(mIso[1], 10),
+      parseInt(mIso[2], 10) - 1,
+      parseInt(mIso[3], 10),
+      mIso[4] ? parseInt(mIso[4], 10) : 0,
+      mIso[5] ? parseInt(mIso[5], 10) : 0,
+      mIso[6] ? parseInt(mIso[6], 10) : 0
+    );
+  }
+  return null;
+}
+
+function parseNum(v) {
+  if (typeof v === 'number') return v;
+  if (!v) return 0;
+  var s = String(v).replace(/\s/g, '').replace(/,/g, '.').replace(/[^\d.-]/g, '');
+  var n = parseFloat(s);
+  return isNaN(n) ? 0 : n;
+}
+
+/* --- Оптимизация получения часового пояса и форматирование --- */
+var _cachedTzAnalytics = null;
+function getSpreadsheetTimeZone() {
+  if (!_cachedTzAnalytics) {
+    _cachedTzAnalytics = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+  }
+  return _cachedTzAnalytics;
+}
+
+function formatDate(date, format) {
+  return Utilities.formatDate(date, getSpreadsheetTimeZone(), format);
+}
+
+// --- Сбор доступных опций со всех источников ---
+function getFilterOptions(sSales, sArchiveSales, sLeads, sArchiveLeads, sComms, sKeys) {
+  var m = {}, g = {}, d = {};
+  
+  function collect(sheet) {
+    if (!sheet || !sheet.data) return;
+    var h = sheet.headers;
+    var im = findCol(h, ['фио ответственного менеджера', 'менеджер']);
+    var ig = findCol(h, ['группа услуг']);
+    var id = findCol(h, ['подразделение']);
+    
+    sheet.data.forEach(function(r) {
+      if (im > -1 && r[im]) {
+        var mgr = normalizeSpaces(r[im]);
+        if (mgr) m[mgr] = 1;
+      }
+      if (ig > -1 && r[ig]) {
+        var grp = normalizeSpaces(r[ig]);
+        if (grp) g[grp] = 1;
+      }
+      if (id > -1 && r[id]) {
+        var dep = normalizeSpaces(r[id]);
+        if (dep) d[dep] = 1;
+      }
+    });
+  }
+  
+  collect(sSales);
+  collect(sArchiveSales);
+  collect(sLeads);
+  collect(sArchiveLeads);
+  collect(sComms);
+  collect(sKeys);
+  g['Ключи в офисе'] = 1;
+
+  return {
+    managers: Object.keys(m).sort(),
+    groups: Object.keys(g).sort(),
+    depts: Object.keys(d).sort()
+  };
+}

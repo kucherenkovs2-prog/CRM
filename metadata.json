@@ -1,0 +1,6 @@
+{
+  "name": "CRM Workspace",
+  "description": "Единая CRM-система управления продажами, лидами, ключами, проверкой ВПП, модернизацией, планами и аналитикой с подключением к Google Таблицам.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
