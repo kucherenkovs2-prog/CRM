@@ -1,0 +1,1677 @@
+/*************************************************************
+- MDR.GS — Серверный код модуля "Модернизация"
+ *************************************************************/
+
+// === НАСТРОЙКИ ДОКУМЕНТОВ ===
+const MDR_DOCS_FOLDER_ID = '1pt93Fe0lpyVal6C_BD5oMgMquZoXta-v';
+const MDR_DOC_TEMPLATES = {
+  'Протокол, реестр, ДС по М2.0': '1F_OLypGOhLq8HworJCyzZDuCgY9HFva85Mq90z5xnhM',
+  'Акт выполненных работ и реестр б/к': '1Rm0nydfRkSqJPd42AhK1cAjbE6n4XiTSexRjjv43h5c',
+  'Реестр для выдачи платных ключей (подрядчик)': '1mnM5cTUQfPT0eZb60lm3pEFM_yHqqTJ1vfF49uY7230',
+  'Акт приема- передачи бесплатных ключей старшему': '1gDDBaYmiOTm9Ma8BLTKcnfN82SI4XnU9KHrEMLE3ljs',
+  'Акт приема-передачи ключей и ДС': '1Xn4u2wc8IMyzHgNKzX2ril7mxxMoGGoOOfc4qasFJ_U',
+  'Заявление на выдачу доп. ключей': '1r_zz0MkZ9gp0R00AhrixETAk0nyyMI0OQYrM3_-1I6s'
+};
+
+// === ОБЯЗАТЕЛЬНЫЕ СТОЛБЦЫ МОДУЛЯ МДР ===
+const MDR_REQUIRED_COLUMNS = [
+  'Статус',
+  'История статусов',
+  'Ответственный СОРК',
+  'Дата подачи заявки на интернет',
+  'Дата подключения интернета',
+  'Дата монтажа ФАКТ',
+  'ФИО СОМ',
+  'Модель ВБ',
+  'ID КД',
+  'IP',
+  'Дата выдачи ключей старшему для раздачи',
+  'Кол-во бесплатных ключей передано старшему',
+  'Кол-во платных ключей передано старшему'
+];
+
+// Синонимы заголовков столбцов (для совместимости названий полей формы и таблицы)
+const MDR_COLUMN_ALIASES = {
+  'количество бесплатных ключей передано старшему': 'кол-во бесплатных ключей передано старшему',
+  'кол-во бесплатных ключей передано старшему': 'количество бесплатных ключей передано старшему',
+  'количество платных ключей передано старшему': 'кол-во платных ключей передано старшему',
+  'кол-во платных ключей передано старшему': 'количество платных ключей передано старшему'
+};
+
+// === НАСТРОЙКИ ПОЧТЫ ДЛЯ ЗАЯВКИ НА ИНТЕРНЕТ ===
+const MDR_SETTINGS_SHEET_NAME = 'Настройки МДР';
+const MDR_SETTING_KEYS = {
+  INTERNET_EMAIL_TO: 'internet_email_to',
+  INTERNET_EMAIL_CC: 'internet_email_cc'
+};
+const MDR_EMAIL_SUBJECT = 'Заявка. Цифрал Домофония.';
+const MDR_EMAIL_SENDER_NAME = 'ЦИФРАЛ-СЕРВИС';
+const MDR_EMAIL_MAX_CC = 5;
+
+// Нормализация адреса: убираем "кв." (с запятой или без) и всё, что после него, приводим к единому виду
+function normalizeMdrBaseAddress(rawAddr) {
+  if (!rawAddr) return '';
+  return String(rawAddr)
+    .split(/(?:,\s*|\s+)кв\.?(?:\s|$|\d)/i)[0]
+    .replace(/,\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+// Нормализация текста для составного ключа (убираем лишние пробелы, приводим к нижнему регистру)
+function normalizeMdrCompositePart(val) {
+  if (val === null || val === undefined) return '';
+  return String(val).replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+// Форматирование отметки времени с сохранением часов/минут/секунд для уникальности составного ключа
+function formatMdrTimestampRaw(cellVal) {
+  if (cellVal === null || cellVal === undefined || cellVal === '') return '';
+  if (cellVal instanceof Date && !isNaN(cellVal.getTime())) {
+    const tz = Session.getScriptTimeZone() || 'GMT+3';
+    return Utilities.formatDate(cellVal, tz, 'dd.MM.yyyy HH:mm:ss');
+  }
+  return String(cellVal).replace(/\s+/g, ' ').trim();
+}
+
+// Каноническая нормализация отметки времени для сопоставления связки
+function normalizeMdrTimestampKey(cellVal) {
+  const formatted = formatMdrTimestampRaw(cellVal);
+  if (!formatted) return '';
+  const parsed = parseMdrDateValue(formatted);
+  if (parsed) {
+    const tz = Session.getScriptTimeZone() || 'GMT+3';
+    return Utilities.formatDate(parsed, tz, 'dd.MM.yyyy HH:mm:ss');
+  }
+  return formatted.toLowerCase();
+}
+
+// Генерация уникального ключа строки РИМ УВБ по связке: "Улица и дом" + "Активность" + "Отметка времени"
+function buildMdrRimCompositeKey(streetHouse, activity, timestampVal) {
+  return [
+    normalizeMdrCompositePart(streetHouse),
+    normalizeMdrCompositePart(activity),
+    normalizeMdrTimestampKey(timestampVal)
+  ].join('||');
+}
+
+// Поиск индекса столбца в map листа по списку возможных названий
+function findMdrColumnIndexByAliases(map, candidateNames) {
+  if (!map || !Array.isArray(candidateNames)) return undefined;
+  for (let i = 0; i < candidateNames.length; i++) {
+    const norm = String(candidateNames[i]).replace(/\s+/g, ' ').trim().toLowerCase();
+    if (map[norm] !== undefined) return map[norm];
+  }
+  // Запасной поиск без учета пробелов вокруг скобок
+  const keys = Object.keys(map);
+  for (let i = 0; i < candidateNames.length; i++) {
+    const targetCompact = String(candidateNames[i]).replace(/\s+/g, '').toLowerCase();
+    for (let k = 0; k < keys.length; k++) {
+      if (keys[k].replace(/\s+/g, '').toLowerCase() === targetCompact) {
+        return map[keys[k]];
+      }
+    }
+  }
+  return undefined;
+}
+
+// Парсинг даты из ячейки или строки формата dd.MM.yyyy / yyyy-MM-dd / Date
+function parseMdrDateValue(val) {
+  if (!val) return null;
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return val;
+  }
+  const str = String(val).trim();
+  if (!str) return null;
+
+  // dd.MM.yyyy (с опциональным временем HH:mm:ss)
+  const ruMatch = str.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+  if (ruMatch) {
+    const day = parseInt(ruMatch[1], 10);
+    const month = parseInt(ruMatch[2], 10) - 1;
+    const year = parseInt(ruMatch[3], 10);
+    const hour = ruMatch[4] ? parseInt(ruMatch[4], 10) : 0;
+    const min = ruMatch[5] ? parseInt(ruMatch[5], 10) : 0;
+    const sec = ruMatch[6] ? parseInt(ruMatch[6], 10) : 0;
+    const d = new Date(year, month, day, hour, min, sec);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  // yyyy-MM-dd (с опциональным временем HH:mm:ss)
+  const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+  if (isoMatch) {
+    const hour = isoMatch[4] ? parseInt(isoMatch[4], 10) : 0;
+    const min = isoMatch[5] ? parseInt(isoMatch[5], 10) : 0;
+    const sec = isoMatch[6] ? parseInt(isoMatch[6], 10) : 0;
+    const d = new Date(parseInt(isoMatch[1], 10), parseInt(isoMatch[2], 10) - 1, parseInt(isoMatch[3], 10), hour, min, sec);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  const parsed = new Date(str);
+  return isNaN(parsed.getTime()) ? null : parsed;
+}
+
+// Функция для создания обязательных столбцов на листе "Адресный список", если их нет
+function ensureMdrRequiredColumns(sheet, headers) {
+  let changed = false;
+  let currentHeaders = [...headers];
+
+  MDR_REQUIRED_COLUMNS.forEach(colName => {
+    const lower = colName.toLowerCase();
+    const alias = MDR_COLUMN_ALIASES[lower];
+    let found = currentHeaders.find(h => {
+      const hLower = String(h).trim().toLowerCase();
+      return hLower === lower || (alias && hLower === alias);
+    });
+    if (!found) {
+      sheet.getRange(1, currentHeaders.length + 1).setValue(colName);
+      currentHeaders.push(colName);
+      changed = true;
+    }
+  });
+
+  return changed;
+}
+
+// Функция для создания столбцов документов, если их нет
+function ensureMdrDocColumns(sheet, headers) {
+  let changed = false;
+  let currentHeaders = [...headers];
+  
+  for (let docName in MDR_DOC_TEMPLATES) {
+    let colName = 'Док: ' + docName;
+    let found = currentHeaders.find(h => String(h).trim().toLowerCase() === colName.toLowerCase());
+    if (!found) {
+      sheet.getRange(1, currentHeaders.length + 1).setValue(colName);
+      currentHeaders.push(colName);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+// === ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ДЛЯ НАСТРОЕК ПОЧТЫ И ОТПРАВКИ ===
+function getOrCreateMdrSettingsSheet(createIfMissing) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(MDR_SETTINGS_SHEET_NAME);
+  if (!sheet && createIfMissing) {
+    sheet = ss.insertSheet(MDR_SETTINGS_SHEET_NAME);
+    sheet.getRange(1, 1, 1, 3).setValues([['Параметр', 'Значение', 'Обновлено']]);
+    sheet.getRange(1, 1, 1, 3).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function isValidMdrEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim());
+}
+
+function parseMdrCcList(rawCc) {
+  if (!rawCc) return [];
+  if (Array.isArray(rawCc)) {
+    return rawCc.map(e => String(e || '').trim()).filter(Boolean);
+  }
+  const str = String(rawCc).trim();
+  if (!str) return [];
+  try {
+    const parsed = JSON.parse(str);
+    if (Array.isArray(parsed)) {
+      return parsed.map(e => String(e || '').trim()).filter(Boolean);
+    }
+  } catch (e) {
+    // Fallback на разделение через запятую/точку с запятой
+  }
+  return str.split(/[,;\n]+/).map(e => e.trim()).filter(Boolean);
+}
+
+function normalizeMdrEmailSettings(toEmail, ccEmails) {
+  const toRaw = String(toEmail || '').trim();
+  if (!toRaw) {
+    throw new Error('Не указан основной получатель (Кому).');
+  }
+  if (/[,;\s]/.test(toRaw) || !isValidMdrEmail(toRaw)) {
+    throw new Error('В поле "Кому" должен быть указан ровно 1 корректный email-адрес.');
+  }
+
+  const rawCcList = parseMdrCcList(ccEmails);
+  const seen = new Set([toRaw.toLowerCase()]);
+  const uniqueCc = [];
+
+  for (let i = 0; i < rawCcList.length; i++) {
+    const email = rawCcList[i];
+    if (!isValidMdrEmail(email)) {
+      throw new Error(`Некорректный email-адрес в копии: ${email}`);
+    }
+    const lower = email.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      uniqueCc.push(email);
+    }
+  }
+
+  if (uniqueCc.length > MDR_EMAIL_MAX_CC) {
+    throw new Error(`В копию можно добавить не более ${MDR_EMAIL_MAX_CC} адресов.`);
+  }
+
+  return { to: toRaw, cc: uniqueCc };
+}
+
+function escapeMdrHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getMdrInternetEmailSettings() {
+  const result = { to: '', cc: [] };
+  const sheet = getOrCreateMdrSettingsSheet(false);
+  if (!sheet || sheet.getLastRow() < 2) return result;
+
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();
+  for (let i = 0; i < rows.length; i++) {
+    const key = String(rows[i][0] || '').trim();
+    const val = rows[i][1];
+    if (key === MDR_SETTING_KEYS.INTERNET_EMAIL_TO) {
+      result.to = String(val || '').trim();
+    } else if (key === MDR_SETTING_KEYS.INTERNET_EMAIL_CC) {
+      result.cc = parseMdrCcList(val).slice(0, MDR_EMAIL_MAX_CC);
+    }
+  }
+  return result;
+}
+
+function saveMdrInternetEmailSettings(toEmail, ccEmails) {
+  let lockAcquired = false;
+  try {
+    const normalized = normalizeMdrEmailSettings(toEmail, ccEmails);
+
+    SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+    lockAcquired = true;
+
+    const settingsSheet = getOrCreateMdrSettingsSheet(true);
+    const nowStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'GMT+3', 'dd.MM.yyyy HH:mm:ss');
+
+    const lastRow = settingsSheet.getLastRow();
+    let rowMap = {};
+    if (lastRow > 1) {
+      const keys = settingsSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      for (let i = 0; i < keys.length; i++) {
+        const k = String(keys[i][0] || '').trim();
+        if (k) rowMap[k] = i + 2;
+      }
+    }
+
+    const entries = [
+      { key: MDR_SETTING_KEYS.INTERNET_EMAIL_TO, val: normalized.to },
+      { key: MDR_SETTING_KEYS.INTERNET_EMAIL_CC, val: JSON.stringify(normalized.cc) }
+    ];
+
+    entries.forEach(item => {
+      if (rowMap[item.key]) {
+        settingsSheet.getRange(rowMap[item.key], 2, 1, 2).setValues([[item.val, nowStr]]);
+      } else {
+        settingsSheet.appendRow([item.key, item.val, nowStr]);
+      }
+    });
+
+    SpreadsheetApp.flush();
+    return { success: true, settings: normalized };
+  } catch (e) {
+    return { success: false, error: e.message };
+  } finally {
+    if (lockAcquired) SCRIPT_LOCK.releaseLock();
+  }
+}
+
+function sendMdrInternetRequestEmail(id, toEmail, ccEmails, overrideIdKd) {
+  let lockAcquired = false;
+  try {
+    if (!id && id !== 0) throw new Error('Не передан код подъезда.');
+
+    // 1. Определяем и валидируем получателей (если переданы — сохраняем в таблицу)
+    let recipients;
+    if (toEmail !== undefined && toEmail !== null && String(toEmail).trim() !== '') {
+      const saveRes = saveMdrInternetEmailSettings(toEmail, ccEmails);
+      if (!saveRes.success) throw new Error(saveRes.error);
+      recipients = saveRes.settings;
+    } else {
+      const saved = getMdrInternetEmailSettings();
+      recipients = normalizeMdrEmailSettings(saved.to, saved.cc);
+    }
+
+    // 2. Получаем данные карточки из "Адресного списка"
+    const addrSheet = getCachedSheet('addressSheet', SHEET_NAMES.ADDRESSES, ['адресный список']);
+    if (!addrSheet) throw new Error('Лист "Адресный список" не найден.');
+
+    let { headers, map } = getCachedHeaders(addrSheet, true);
+    if (ensureMdrRequiredColumns(addrSheet, headers)) {
+      SpreadsheetApp.flush();
+      const refreshed = getCachedHeaders(addrSheet, true);
+      headers = refreshed.headers;
+      map = refreshed.map;
+    }
+
+    let idColName = 'подъезд. код';
+    if (map[idColName] === undefined) {
+      for (let key in map) if (key.includes('код') && key.includes('подъезд')) idColName = key;
+    }
+
+    const rowNum = findRowNumberById(addrSheet, idColName, id, map);
+    if (!rowNum) throw new Error('Адрес не найден в базе.');
+
+    const rowData = addrSheet.getRange(rowNum, 1, 1, headers.length).getValues()[0];
+    let rowObj = {};
+    for (let c = 0; c < headers.length; c++) {
+      rowObj[String(headers[c]).trim()] = formatValue(rowData[c]);
+    }
+
+    const addressLine = String(rowObj['Подъезд. Адресная строка'] || '').trim();
+    const idKdFromSheet = String(rowObj['ID КД'] || '').trim();
+    const idKd = (overrideIdKd !== undefined && overrideIdKd !== null)
+      ? String(overrideIdKd).trim()
+      : idKdFromSheet;
+
+    // 3. Формируем и отправляем письмо
+    const plainBody =
+      'Прошу оформить заявку на предоставление точки доступа для услуги Домофония.\n\n' +
+      'Подъезд. Адресная строка: ' + addressLine + '\n' +
+      'ID КД: ' + idKd;
+
+    const htmlBody =
+      '<div style="font-family: Arial, sans-serif; font-size: 14px; color: #222;">' +
+        '<p>Прошу оформить заявку на предоставление точки доступа для услуги Домофония.</p>' +
+        '<table border="1" cellpadding="8" cellspacing="0" style="border-collapse: collapse; border: 1px solid #ccc; margin-top: 10px;">' +
+          '<thead>' +
+            '<tr style="background-color: #f3f4f6;">' +
+              '<th style="text-align: left; border: 1px solid #ccc;">Подъезд. Адресная строка</th>' +
+              '<th style="text-align: left; border: 1px solid #ccc;">ID КД</th>' +
+            '</tr>' +
+          '</thead>' +
+          '<tbody>' +
+            '<tr>' +
+              '<td style="border: 1px solid #ccc;">' + escapeMdrHtml(addressLine) + '</td>' +
+              '<td style="border: 1px solid #ccc;">' + escapeMdrHtml(idKd) + '</td>' +
+            '</tr>' +
+          '</tbody>' +
+        '</table>' +
+      '</div>';
+
+    const mailOptions = {
+      htmlBody: htmlBody,
+      name: MDR_EMAIL_SENDER_NAME
+    };
+    if (recipients.cc.length > 0) {
+      mailOptions.cc = recipients.cc.join(', ');
+    }
+
+    MailApp.sendEmail(recipients.to, MDR_EMAIL_SUBJECT, plainBody, mailOptions);
+
+    // 4. Фиксируем дату подачи заявки на интернет (если поле ещё не заполнено) и ID КД
+    const todayStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'GMT+3', 'dd.MM.yyyy');
+
+    SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+    lockAcquired = true;
+
+    const reqDateColIdx = map['дата подачи заявки на интернет'];
+    const idKdColIdx = map['id кд'];
+
+    if (idKdColIdx !== undefined && overrideIdKd !== undefined && overrideIdKd !== null) {
+      addrSheet.getRange(rowNum, idKdColIdx + 1).setValue(parseValueForWrite(idKd));
+    }
+
+    if (reqDateColIdx !== undefined) {
+      const existingReqDate = String(formatValue(addrSheet.getRange(rowNum, reqDateColIdx + 1).getValue()) || '').trim();
+      if (!existingReqDate) {
+        addrSheet.getRange(rowNum, reqDateColIdx + 1).setValue(parseValueForWrite(todayStr));
+      }
+    }
+
+    SpreadsheetApp.flush();
+
+    const updatedRowData = addrSheet.getRange(rowNum, 1, 1, headers.length).getValues()[0];
+    let updatedRowObj = {};
+    for (let c = 0; c < headers.length; c++) {
+      updatedRowObj[String(headers[c]).trim()] = formatValue(updatedRowData[c]);
+    }
+    updatedRowObj.__rowNum = rowNum;
+
+    return {
+      success: true,
+      requestDate: updatedRowObj['Дата подачи заявки на интернет'] || todayStr,
+      recipients: recipients,
+      record: updatedRowObj
+    };
+  } catch (e) {
+    return { success: false, error: e.message };
+  } finally {
+    if (lockAcquired) SCRIPT_LOCK.releaseLock();
+  }
+}
+
+// Вспомогательная функция для логирования истории статусов
+function processStatusChange(existingHistoryStr, oldStatus, newStatus, comment) {
+  let history = [];
+  try {
+    if (existingHistoryStr && String(existingHistoryStr).trim()) {
+      history = JSON.parse(existingHistoryStr);
+    }
+  } catch(e) {
+    history = [];
+  }
+  if (!Array.isArray(history)) history = [];
+
+  const todayStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || "GMT+3", "dd.MM.yyyy");
+
+  if (oldStatus !== newStatus) {
+    if (history.length > 0) {
+      let lastEntry = history[history.length - 1];
+      if (!lastEntry.ended) {
+        lastEntry.ended = todayStr;
+      }
+    }
+    history.push({
+      status: newStatus,
+      started: todayStr,
+      ended: "",
+      comment: comment || ""
+    });
+  } else {
+    if (history.length > 0) {
+      let lastEntry = history[history.length - 1];
+      if (comment && lastEntry.status === newStatus) {
+        lastEntry.comment = comment;
+      }
+    } else if (newStatus) {
+      history.push({
+        status: newStatus,
+        started: todayStr,
+        ended: "",
+        comment: comment || ""
+      });
+    }
+  }
+  return JSON.stringify(history);
+}
+
+// Получение данных только по одной конкретной карточке
+function getSingleMdrRecord(id) {
+  try {
+    const addrSheet = getCachedSheet('addressSheet', SHEET_NAMES.ADDRESSES, ['адресный список']);
+    if (!addrSheet) throw new Error('Лист "Адресный список" не найден.');
+
+    const { headers, map } = getCachedHeaders(addrSheet);
+    let idColName = 'подъезд. код';
+    if (map[idColName] === undefined) {
+      for (let key in map) if (key.includes('код') && key.includes('подъезд')) idColName = key;
+    }
+    
+    const rowNum = findRowNumberById(addrSheet, idColName, id, map);
+    if (!rowNum) throw new Error('Адрес не найден в базе.');
+
+    const rowData = addrSheet.getRange(rowNum, 1, 1, headers.length).getValues()[0];
+    let rowObj = {};
+    for (let c = 0; c < headers.length; c++) {
+      rowObj[String(headers[c]).trim()] = formatValue(rowData[c]);
+    }
+    rowObj.__rowNum = rowNum;
+    return { success: true, record: rowObj };
+  } catch(e) {
+    return { success: false, error: e.message };
+  }
+}
+
+// Глобальный поиск по всей базе для добавления адресов в работу
+function searchMdrGlobalAddresses(query) {
+  try {
+    const addrSheet = getCachedSheet('addressSheet', SHEET_NAMES.ADDRESSES, ['адресный список']);
+    if (!addrSheet) throw new Error('Лист "Адресный список" не найден.');
+
+    const { headers, map } = getCachedHeaders(addrSheet);
+    const lastRow = addrSheet.getLastRow();
+    let results = [];
+    
+    let idColName = 'подъезд. код';
+    if (map[idColName] === undefined) {
+      for (let key in map) if (key.includes('код') && key.includes('подъезд')) idColName = key;
+    }
+    
+    const addrIdx = map['подъезд. адресная строка'];
+    const statusIdx = map['статус'];
+    const idIdx = map[idColName];
+    const elderIdx = map['подъезд. старший'];
+    const sorkIdx = map['ответственный сорк'];
+
+    if (lastRow > 1 && addrIdx !== undefined) {
+      const data = addrSheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+      const q = String(query).toLowerCase().trim();
+      
+      for (let r = 0; r < data.length; r++) {
+        const addrVal = String(data[r][addrIdx] || '').toLowerCase();
+        const elderVal = elderIdx !== undefined ? String(data[r][elderIdx] || '').toLowerCase() : '';
+        
+        if (addrVal.includes(q) || elderVal.includes(q)) {
+          let rowObj = {};
+          rowObj['Подъезд. Код'] = formatValue(data[r][idIdx]);
+          rowObj['Подъезд. Адресная строка'] = formatValue(data[r][addrIdx]);
+          rowObj['Подъезд. Старший'] = elderIdx !== undefined ? formatValue(data[r][elderIdx]) : '';
+          rowObj['Статус'] = statusIdx !== undefined ? formatValue(data[r][statusIdx]) : '';
+          rowObj['Ответственный СОРК'] = sorkIdx !== undefined ? formatValue(data[r][sorkIdx]) : '';
+          results.push(rowObj);
+          if (results.length >= 50) break;
+        }
+      }
+    }
+    return { success: true, results: results };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+}
+
+// Получение обращений по М2.0 за последние 30 дней с листа "Все обращения" только по адресам из РИМ УВБ
+function getMdrDashboardM2Leads(rimBaseAddressesSet) {
+  let m2Leads = [];
+  if (!rimBaseAddressesSet || rimBaseAddressesSet.size === 0) return m2Leads;
+
+  const mainSheet = getCachedSheet('mainSheet', SHEET_NAMES.MAIN, ['все обращения']);
+  if (!mainSheet || mainSheet.getLastRow() < 2) return m2Leads;
+
+  const { headers: leadHeaders, map: leadMap } = getCachedHeaders(mainSheet);
+  const leadData = mainSheet.getRange(2, 1, mainSheet.getLastRow() - 1, leadHeaders.length).getValues();
+
+  const addrIdx = leadMap['адрес'];
+  const infoIdx = leadMap['укажите существенную информацию, которая поможет в дальнейшем конструктивно общаться с клиентом'];
+  let dateIdx = leadMap['отметка времени'];
+  if (dateIdx === undefined) dateIdx = leadMap['дата'];
+
+  if (addrIdx === undefined) return m2Leads;
+
+  const now = new Date();
+  const cutoffDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  cutoffDate.setHours(0, 0, 0, 0);
+
+  for (let r = 0; r < leadData.length; r++) {
+    const rawAddr = String(leadData[r][addrIdx] || '').trim();
+    if (!rawAddr) continue;
+
+    // Проверяем, что обращение относится к модернизации
+    const infoText = infoIdx !== undefined ? String(leadData[r][infoIdx] || '') : '';
+    const isMdr = infoText.includes('| Модернизация') || infoText.toLowerCase().includes('модернизация');
+    if (!isMdr) continue;
+
+    // Проверяем период: за последние 30 дней
+    if (dateIdx !== undefined) {
+      const leadDate = parseMdrDateValue(leadData[r][dateIdx]);
+      if (!leadDate || leadDate < cutoffDate) continue;
+    }
+
+    // Убираем "кв." и всё что после него, сопоставляем с базовыми адресами из "Размещение РИМ УВБ"
+    const baseAddr = normalizeMdrBaseAddress(rawAddr);
+    if (!baseAddr || !rimBaseAddressesSet.has(baseAddr)) continue;
+
+    let leadObj = {};
+    for (let c = 0; c < leadHeaders.length; c++) {
+      const hClean = String(leadHeaders[c]).trim();
+      leadObj[hClean] = formatValue(leadData[r][c]);
+    }
+    leadObj.isMdrLead = true;
+    leadObj.__baseAddress = baseAddr;
+    m2Leads.push(leadObj);
+  }
+
+  return m2Leads;
+}
+
+// Быстрая инициализация страницы: загружается Адресный список, данные РИМ УВБ (воронка + нераспределенные адреса) и обращения по М2.0
+function getMdrInitData() {
+  try {
+    const addrSheet = getCachedSheet('addressSheet', SHEET_NAMES.ADDRESSES, ['адресный список']);
+    if (!addrSheet) throw new Error('Лист "Адресный список" не найден.');
+
+    let { headers: addrHeaders, map: addrMap } = getCachedHeaders(addrSheet, true);
+
+    // Проверяем наличие всех обязательных столбцов
+    if (ensureMdrRequiredColumns(addrSheet, addrHeaders)) {
+      SpreadsheetApp.flush();
+      let refreshed = getCachedHeaders(addrSheet, true);
+      addrHeaders = refreshed.headers;
+      addrMap = refreshed.map;
+    }
+
+    // Проверяем наличие столбцов для ссылок на документы
+    if (ensureMdrDocColumns(addrSheet, addrHeaders)) {
+      SpreadsheetApp.flush();
+      let refreshed = getCachedHeaders(addrSheet, true); 
+      addrHeaders = refreshed.headers;
+      addrMap = refreshed.map;
+    }
+
+    const statusIdx = addrMap['статус'];
+    const addrColIdx = addrMap['подъезд. адресная строка'];
+    const aptsColIdx = addrMap['подъезд. квартир'];
+    const sorkColIdx = addrMap['ответственный сорк'];
+
+    let idColName = 'подъезд. код';
+    if (addrMap[idColName] === undefined) {
+      for (let key in addrMap) if (key.includes('код') && key.includes('подъезд')) idColName = key;
+    }
+    const idColIdx = addrMap[idColName];
+
+    const lastRow = addrSheet.getLastRow();
+    let addresses = [];
+    let addrLookupByBase = {};
+
+    let filterOptions = {
+      segment: new Set(),
+      erth: new Set(),
+      stage: new Set(),
+      sork: new Set()
+    };
+
+    if (lastRow > 1) {
+      const data = addrSheet.getRange(2, 1, lastRow - 1, addrHeaders.length).getValues();
+      for (let r = 0; r < data.length; r++) {
+        const rawAddrStr = addrColIdx !== undefined ? String(data[r][addrColIdx] || '').trim() : '';
+        const baseAddr = normalizeMdrBaseAddress(rawAddrStr);
+
+        if (baseAddr) {
+          if (!addrLookupByBase[baseAddr]) addrLookupByBase[baseAddr] = [];
+          addrLookupByBase[baseAddr].push({
+            id: idColIdx !== undefined ? formatValue(data[r][idColIdx]) : '',
+            address: rawAddrStr,
+            apartments: aptsColIdx !== undefined ? (Number(data[r][aptsColIdx]) || 0) : 0,
+            sork: sorkColIdx !== undefined ? String(data[r][sorkColIdx] || '').trim() : '',
+            status: statusIdx !== undefined ? String(data[r][statusIdx] || '').trim() : ''
+          });
+        }
+
+        let statusVal = statusIdx !== undefined ? String(data[r][statusIdx] || '').trim() : '';
+        if (!statusVal) {
+          continue; 
+        }
+
+        let rowObj = {};
+        for (let c = 0; c < addrHeaders.length; c++) {
+          let headerClean = String(addrHeaders[c]).trim();
+          rowObj[headerClean] = formatValue(data[r][c]);
+        }
+        rowObj.__rowNum = r + 2;
+        addresses.push(rowObj);
+
+        if (rowObj['Сегмент']) filterOptions.segment.add(String(rowObj['Сегмент']).trim());
+        if (rowObj['Дом. ЭРТХ. Подключен']) filterOptions.erth.add(String(rowObj['Дом. ЭРТХ. Подключен']).trim());
+        if (rowObj['М2. Этап']) filterOptions.stage.add(String(rowObj['М2. Этап']).trim());
+        if (rowObj['Ответственный СОРК']) filterOptions.sork.add(String(rowObj['Ответственный СОРК']).trim());
+      }
+    }
+
+    // Загружаем данные с вкладки "Размещение РИМ УВБ":
+    // 1) Для первого этапа воронки ("Размещено РИМ") — только где Активность = "Модернизация 2.0"
+    // 2) Для блока "Распределение адресов" — все строки без "ФИО ответственного менеджера"
+    let rimItems = [];
+    let rimUnassigned = [];
+    let rimBaseAddressesSet = new Set();
+    const rimSheet = getCachedSheet('rimSheet', SHEET_NAMES.RIM, ['размещение рим увб', 'размещение рим']);
+
+    if (rimSheet && rimSheet.getLastRow() > 1) {
+      const { headers: rimHeaders, map: rimMap } = getCachedHeaders(rimSheet);
+      const rimData = rimSheet.getRange(2, 1, rimSheet.getLastRow() - 1, rimHeaders.length).getValues();
+
+      const rDateIdx = findMdrColumnIndexByAliases(rimMap, ['отметка времени']);
+      const rEmailIdx = findMdrColumnIndexByAliases(rimMap, ['адрес электронной почты']);
+      const rAddrIdx = findMdrColumnIndexByAliases(rimMap, ['улица и дом']);
+      const rActivityIdx = findMdrColumnIndexByAliases(rimMap, ['активность']);
+      const rAptsIdx = findMdrColumnIndexByAliases(rimMap, ['количество квартир в подъезде']);
+      const rMethodIdx = findMdrColumnIndexByAliases(rimMap, ['способ размещения']);
+      const rReqStatusIdx = findMdrColumnIndexByAliases(rimMap, ['статус заявки']);
+      const rCallPctIdx = findMdrColumnIndexByAliases(rimMap, ['% дозвона от кол-ва кварт', '% дозвона от кол-ва квартир']);
+      const rManagerIdx = findMdrColumnIndexByAliases(rimMap, ['фио ответственного менеджера']);
+      const rCallDateIdx = findMdrColumnIndexByAliases(rimMap, ['дата звонка', 'дата  звонка']);
+      const rReachedAptsIdx = findMdrColumnIndexByAliases(rimMap, [
+        'дозвон до квартир ( указать номер квартиры)',
+        'дозвон до квартир (указать номер квартиры)'
+      ]);
+      const rReachedCountIdx = findMdrColumnIndexByAliases(rimMap, [
+        'кол-во квартир с дозвоном (указать кол-во)',
+        'кол-во квартир с дозвоном ( указать кол-во)'
+      ]);
+
+      if (rAddrIdx !== undefined) {
+        for (let r = 0; r < rimData.length; r++) {
+          const rimAddrRaw = String(rimData[r][rAddrIdx] || '').trim();
+          if (!rimAddrRaw) continue;
+
+          const activityRaw = rActivityIdx !== undefined ? String(rimData[r][rActivityIdx] || '').trim() : '';
+          const activityNorm = activityRaw.replace(/\s+/g, ' ').toLowerCase();
+          const timestampRaw = rDateIdx !== undefined ? formatMdrTimestampRaw(rimData[r][rDateIdx]) : '';
+          const dateShort = rDateIdx !== undefined ? formatValue(rimData[r][rDateIdx]) : '';
+          const managerRaw = rManagerIdx !== undefined ? String(rimData[r][rManagerIdx] || '').trim() : '';
+
+          // Уникальный ключ по связке: "Улица и дом" + "Активность" + "Отметка времени"
+          const compositeKey = buildMdrRimCompositeKey(rimAddrRaw, activityRaw, timestampRaw);
+
+          // 1. Для блока "Распределение адресов" берем строки, где не заполнено "ФИО ответственного менеджера"
+          if (!managerRaw) {
+            let pctVal = '';
+            if (rCallPctIdx !== undefined && rimData[r][rCallPctIdx] !== '' && rimData[r][rCallPctIdx] !== null) {
+              const rawPct = rimData[r][rCallPctIdx];
+              if (typeof rawPct === 'number') {
+                // Если в ячейке процентный формат (например, 0.25 = 25%)
+                pctVal = (rawPct > 0 && rawPct <= 1) ? (Math.round(rawPct * 1000) / 10) + '%' : String(Math.round(rawPct * 10) / 10) + '%';
+              } else {
+                pctVal = String(rawPct).trim();
+              }
+            }
+
+            rimUnassigned.push({
+              uniqueKey: compositeKey,
+              streetHouse: rimAddrRaw,
+              timestamp: timestampRaw,
+              dateShort: dateShort,
+              apartmentsCount: rAptsIdx !== undefined ? formatValue(rimData[r][rAptsIdx]) : '',
+              activity: activityRaw,
+              placementMethod: rMethodIdx !== undefined ? formatValue(rimData[r][rMethodIdx]) : '',
+              requestStatus: rReqStatusIdx !== undefined ? formatValue(rimData[r][rReqStatusIdx]) : '',
+              callPercent: pctVal,
+              manager: managerRaw,
+              callDate: rCallDateIdx !== undefined ? formatValue(rimData[r][rCallDateIdx]) : '',
+              reachedApartments: rReachedAptsIdx !== undefined ? formatValue(rimData[r][rReachedAptsIdx]) : '',
+              reachedCount: rReachedCountIdx !== undefined ? formatValue(rimData[r][rReachedCountIdx]) : ''
+            });
+          }
+
+          // 2. Для воронки "Размещено РИМ" учитываем ТОЛЬКО строки с Активностью "Модернизация 2.0"
+          if (rActivityIdx !== undefined && activityNorm !== 'модернизация 2.0') {
+            continue;
+          }
+
+          const baseAddr = normalizeMdrBaseAddress(rimAddrRaw);
+          if (baseAddr) {
+            rimBaseAddressesSet.add(baseAddr);
+          }
+
+          const linkedAddresses = baseAddr && addrLookupByBase[baseAddr] ? addrLookupByBase[baseAddr] : [];
+          const totalApts = linkedAddresses.reduce((sum, item) => sum + (Number(item.apartments) || 0), 0);
+          const sorkList = Array.from(new Set(linkedAddresses.map(item => item.sork).filter(Boolean)));
+          sorkList.forEach(s => filterOptions.sork.add(s));
+
+          rimItems.push({
+            date: dateShort,
+            timestamp: timestampRaw,
+            email: rEmailIdx !== undefined ? String(rimData[r][rEmailIdx] || '').trim() : '',
+            activity: activityRaw,
+            address: rimAddrRaw,
+            baseAddress: baseAddr,
+            apartments: totalApts,
+            sork: sorkList.join(', '),
+            sorkList: sorkList,
+            linkedRecords: linkedAddresses
+          });
+        }
+      }
+    }
+
+    // Получаем обращения по модернизации за последние 30 дней по адресам из РИМ УВБ (Модернизация 2.0)
+    const m2Leads = getMdrDashboardM2Leads(rimBaseAddressesSet);
+
+    const internetEmailSettings = getMdrInternetEmailSettings();
+
+    return {
+      success: true,
+      addresses: addresses,
+      leads: m2Leads,
+      rim: rimItems,
+      rimUnassigned: rimUnassigned,
+      internetEmailSettings: internetEmailSettings,
+      filters: {
+        segment: Array.from(filterOptions.segment).sort(),
+        erth: Array.from(filterOptions.erth).sort(),
+        stage: Array.from(filterOptions.stage).sort(),
+        sork: Array.from(filterOptions.sork).sort()
+      }
+    };
+
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+}
+
+// Сохранение редактируемых полей строки на вкладке "Размещение РИМ УВБ" по уникальной связке:
+// "Улица и дом" + "Активность" + "Отметка времени"
+function saveMdrRimRecord(payload) {
+  let lockAcquired = false;
+  try {
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('Не переданы данные для сохранения.');
+    }
+
+    const streetHouseKey = String(payload.streetHouse || '').trim();
+    const activityKey = String(payload.activity || '').trim();
+    const timestampKey = String(payload.timestamp || '').trim();
+
+    if (!streetHouseKey || !timestampKey) {
+      throw new Error('Недостаточно данных для идентификации строки (Улица и дом / Отметка времени).');
+    }
+
+    const targetCompositeKey = buildMdrRimCompositeKey(streetHouseKey, activityKey, timestampKey);
+
+    SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+    lockAcquired = true;
+
+    const rimSheet = getCachedSheet('rimSheet', SHEET_NAMES.RIM, ['размещение рим увб', 'размещение рим']);
+    if (!rimSheet) throw new Error('Лист "Размещение РИМ УВБ" не найден.');
+
+    const { headers: rimHeaders, map: rimMap } = getCachedHeaders(rimSheet, true);
+    const lastRow = rimSheet.getLastRow();
+    if (lastRow < 2) throw new Error('Лист "Размещение РИМ УВБ" пуст.');
+
+    const rAddrIdx = findMdrColumnIndexByAliases(rimMap, ['улица и дом']);
+    const rActivityIdx = findMdrColumnIndexByAliases(rimMap, ['активность']);
+    const rDateIdx = findMdrColumnIndexByAliases(rimMap, ['отметка времени']);
+    const rAptsIdx = findMdrColumnIndexByAliases(rimMap, ['количество квартир в подъезде']);
+    const rCallPctIdx = findMdrColumnIndexByAliases(rimMap, ['% дозвона от кол-ва кварт', '% дозвона от кол-ва квартир']);
+    const rManagerIdx = findMdrColumnIndexByAliases(rimMap, ['фио ответственного менеджера']);
+    const rCallDateIdx = findMdrColumnIndexByAliases(rimMap, ['дата звонка', 'дата  звонка']);
+    const rReachedAptsIdx = findMdrColumnIndexByAliases(rimMap, [
+      'дозвон до квартир ( указать номер квартиры)',
+      'дозвон до квартир (указать номер квартиры)'
+    ]);
+    const rReachedCountIdx = findMdrColumnIndexByAliases(rimMap, [
+      'кол-во квартир с дозвоном (указать кол-во)',
+      'кол-во квартир с дозвоном ( указать кол-во)'
+    ]);
+
+    if (rAddrIdx === undefined || rDateIdx === undefined) {
+      throw new Error('На листе "Размещение РИМ УВБ" не найдены столбцы "Улица и дом" или "Отметка времени".');
+    }
+
+    const data = rimSheet.getRange(2, 1, lastRow - 1, rimHeaders.length).getValues();
+    let matchedRowNum = null;
+
+    for (let r = 0; r < data.length; r++) {
+      const rowStreet = data[r][rAddrIdx];
+      const rowActivity = rActivityIdx !== undefined ? data[r][rActivityIdx] : '';
+      const rowTimestamp = data[r][rDateIdx];
+
+      const currentKey = buildMdrRimCompositeKey(rowStreet, rowActivity, rowTimestamp);
+      if (currentKey === targetCompositeKey) {
+        matchedRowNum = r + 2;
+        break;
+      }
+    }
+
+    if (!matchedRowNum) {
+      throw new Error('Запись в таблице "Размещение РИМ УВБ" не найдена по связке Улица и дом + Активность + Отметка времени.');
+    }
+
+    const managerVal = payload.manager !== undefined ? String(payload.manager).trim() : '';
+    const callDateVal = payload.callDate !== undefined ? String(payload.callDate).trim() : '';
+    const reachedAptsVal = payload.reachedApartments !== undefined ? String(payload.reachedApartments).trim() : '';
+    const reachedCountVal = payload.reachedCount !== undefined ? String(payload.reachedCount).trim() : '';
+
+    if (rManagerIdx !== undefined) {
+      rimSheet.getRange(matchedRowNum, rManagerIdx + 1).setValue(parseValueForWrite(managerVal));
+    }
+    if (rCallDateIdx !== undefined) {
+      rimSheet.getRange(matchedRowNum, rCallDateIdx + 1).setValue(parseValueForWrite(callDateVal));
+    }
+    if (rReachedAptsIdx !== undefined) {
+      rimSheet.getRange(matchedRowNum, rReachedAptsIdx + 1).setValue(parseValueForWrite(reachedAptsVal));
+    }
+    if (rReachedCountIdx !== undefined) {
+      rimSheet.getRange(matchedRowNum, rReachedCountIdx + 1).setValue(parseValueForWrite(reachedCountVal));
+    }
+
+    // Если в ячейке "% дозвона от кол-ва кварт" нет формулы — пересчитываем процент автоматически
+    if (rCallPctIdx !== undefined && rAptsIdx !== undefined) {
+      const pctCell = rimSheet.getRange(matchedRowNum, rCallPctIdx + 1);
+      if (!pctCell.getFormula()) {
+        const totalAptsNum = Number(rimSheet.getRange(matchedRowNum, rAptsIdx + 1).getValue()) || 0;
+        const reachedNum = Number(String(reachedCountVal).replace(',', '.')) || 0;
+        if (totalAptsNum > 0 && reachedCountVal !== '') {
+          const ratio = Math.round((reachedNum / totalAptsNum) * 1000) / 10;
+          pctCell.setValue(ratio + '%');
+        }
+      }
+    }
+
+    SpreadsheetApp.flush();
+
+    // Читаем обновленную строку обратно, чтобы вернуть актуальные значения (включая формулы)
+    const updatedRow = rimSheet.getRange(matchedRowNum, 1, 1, rimHeaders.length).getValues()[0];
+    let updatedPct = '';
+    if (rCallPctIdx !== undefined && updatedRow[rCallPctIdx] !== '' && updatedRow[rCallPctIdx] !== null) {
+      const rawPct = updatedRow[rCallPctIdx];
+      if (typeof rawPct === 'number') {
+        updatedPct = (rawPct > 0 && rawPct <= 1) ? (Math.round(rawPct * 1000) / 10) + '%' : String(Math.round(rawPct * 10) / 10) + '%';
+      } else {
+        updatedPct = String(rawPct).trim();
+      }
+    }
+
+    return {
+      success: true,
+      record: {
+        uniqueKey: targetCompositeKey,
+        streetHouse: String(updatedRow[rAddrIdx] || '').trim(),
+        timestamp: formatMdrTimestampRaw(updatedRow[rDateIdx]),
+        dateShort: formatValue(updatedRow[rDateIdx]),
+        apartmentsCount: rAptsIdx !== undefined ? formatValue(updatedRow[rAptsIdx]) : '',
+        activity: rActivityIdx !== undefined ? formatValue(updatedRow[rActivityIdx]) : '',
+        callPercent: updatedPct,
+        manager: rManagerIdx !== undefined ? String(updatedRow[rManagerIdx] || '').trim() : managerVal,
+        callDate: rCallDateIdx !== undefined ? formatValue(updatedRow[rCallDateIdx]) : callDateVal,
+        reachedApartments: rReachedAptsIdx !== undefined ? formatValue(updatedRow[rReachedAptsIdx]) : reachedAptsVal,
+        reachedCount: rReachedCountIdx !== undefined ? formatValue(updatedRow[rReachedCountIdx]) : reachedCountVal
+      }
+    };
+  } catch (e) {
+    return { success: false, error: e.message };
+  } finally {
+    if (lockAcquired) SCRIPT_LOCK.releaseLock();
+  }
+}
+
+// Ленивая подгрузка "Обращений" и "РИМ" при открытии конкретной карточки
+function getMdrCardRelatedData(id, addressLine) {
+  try {
+    let rawAddress = String(addressLine || '').trim();
+
+    if (!rawAddress) {
+      if (!id && id !== 0) throw new Error('Не передан код подъезда или адрес.');
+
+      const addrSheet = getCachedSheet('addressSheet', SHEET_NAMES.ADDRESSES, ['адресный список']);
+      if (!addrSheet) throw new Error('Лист "Адресный список" не найден.');
+
+      const { headers, map } = getCachedHeaders(addrSheet);
+      let idColName = 'подъезд. код';
+      if (map[idColName] === undefined) {
+        for (let key in map) if (key.includes('код') && key.includes('подъезд')) idColName = key;
+      }
+
+      const rowNum = findRowNumberById(addrSheet, idColName, id, map);
+      if (!rowNum) throw new Error('Адрес не найден в базе.');
+
+      const addrColIdx = map['подъезд. адресная строка'];
+      if (addrColIdx !== undefined) {
+        rawAddress = String(formatValue(addrSheet.getRange(rowNum, addrColIdx + 1).getValue()) || '').trim();
+      }
+    }
+
+    const targetBaseAddr = normalizeMdrBaseAddress(rawAddress);
+    if (!targetBaseAddr) {
+      return { success: true, id: id, addressBase: '', leads: [], rim: [] };
+    }
+
+    // 1. Получаем связанные Лиды (Обращения и Архив) по адресу карточки
+    let cardLeads = [];
+    const leadSheets = [
+      getCachedSheet('mainSheet', SHEET_NAMES.MAIN, ['все обращения']),
+      getCachedSheet('archiveSheet', SHEET_NAMES.ARCHIVE, ['архив'])
+    ];
+
+    leadSheets.forEach(sheet => {
+      if (sheet && sheet.getLastRow() > 1) {
+        const { headers: leadHeaders, map: leadMap } = getCachedHeaders(sheet);
+        const leadData = sheet.getRange(2, 1, sheet.getLastRow() - 1, leadHeaders.length).getValues();
+        const infoIdx = leadMap['укажите существенную информацию, которая поможет в дальнейшем конструктивно общаться с клиентом'];
+        const addrIdx = leadMap['адрес'];
+
+        if (addrIdx !== undefined) {
+          for (let r = 0; r < leadData.length; r++) {
+            const addrText = String(leadData[r][addrIdx] || '');
+            if (!addrText) continue;
+
+            const baseAddr = normalizeMdrBaseAddress(addrText);
+            if (baseAddr === targetBaseAddr) {
+              const infoText = infoIdx !== undefined ? String(leadData[r][infoIdx] || '') : '';
+              const isMdr = infoText.includes('| Модернизация');
+
+              let leadObj = {};
+              for (let c = 0; c < leadHeaders.length; c++) {
+                let leadHeaderClean = String(leadHeaders[c]).trim();
+                leadObj[leadHeaderClean] = formatValue(leadData[r][c]);
+              }
+              leadObj.isMdrLead = isMdr;
+              cardLeads.push(leadObj);
+            }
+          }
+        }
+      }
+    });
+
+    // 2. Получаем связанные продажи ("Продажи" и "Архив продаж") по адресу карточки
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const salesSheetNames = ['Продажи', 'Архив продаж'];
+
+    salesSheetNames.forEach(sheetName => {
+      const sheet = ss.getSheetByName(sheetName);
+      if (sheet && sheet.getLastRow() > 1) {
+        const headersData = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+        const cleanHeaders = headersData.map(h => String(h).trim());
+
+        let addrIdx = -1;
+        let infoIdx = -1;
+        for (let i = 0; i < cleanHeaders.length; i++) {
+          const hLower = cleanHeaders[i].toLowerCase();
+          if (hLower === 'адрес') addrIdx = i;
+          if (hLower === 'укажите существенную информацию, которая поможет в дальнейшем конструктивно общаться с клиентом') infoIdx = i;
+        }
+
+        if (addrIdx !== -1) {
+          const sData = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+          for (let r = 0; r < sData.length; r++) {
+            const addrText = String(sData[r][addrIdx] || '');
+            if (!addrText) continue;
+
+            const baseAddr = normalizeMdrBaseAddress(addrText);
+            if (baseAddr === targetBaseAddr) {
+              const infoText = infoIdx !== -1 ? String(sData[r][infoIdx] || '') : '';
+              const isMdr = infoText.includes('| Модернизация');
+
+              let saleObj = {};
+              for (let c = 0; c < cleanHeaders.length; c++) {
+                saleObj[cleanHeaders[c]] = formatValue(sData[r][c]);
+              }
+              saleObj.isMdrLead = isMdr;
+              saleObj.isSaleRecord = true;
+              cardLeads.push(saleObj);
+            }
+          }
+        }
+      }
+    });
+
+    // 3. Получаем данные РИМ по адресу карточки
+    let cardRim = [];
+    const rimSheet = getCachedSheet('rimSheet', SHEET_NAMES.RIM, ['размещение рим увб', 'размещение рим']);
+    if (rimSheet && rimSheet.getLastRow() > 1) {
+      const { headers: rimHeaders, map: rimMap } = getCachedHeaders(rimSheet);
+      const rimData = rimSheet.getRange(2, 1, rimSheet.getLastRow() - 1, rimHeaders.length).getValues();
+
+      const rDateIdx = rimMap['отметка времени'];
+      const rEmailIdx = rimMap['адрес электронной почты'];
+      const rAddrIdx = rimMap['улица и дом'];
+
+      if (rDateIdx !== undefined && rAddrIdx !== undefined) {
+        for (let r = 0; r < rimData.length; r++) {
+          const rimAddrRaw = String(rimData[r][rAddrIdx] || '');
+          if (!rimAddrRaw) continue;
+
+          if (normalizeMdrBaseAddress(rimAddrRaw) === targetBaseAddr) {
+            cardRim.push({
+              date: formatValue(rimData[r][rDateIdx]),
+              email: rEmailIdx !== undefined ? String(rimData[r][rEmailIdx]) : '',
+              address: rimAddrRaw
+            });
+          }
+        }
+      }
+    }
+
+    return {
+      success: true,
+      id: id,
+      addressBase: targetBaseAddr,
+      leads: cardLeads,
+      rim: cardRim
+    };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+}
+
+function updateMdrStatus(id, newStatus, comment) {
+  try {
+    SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+    const addrSheet = getCachedSheet('addressSheet', SHEET_NAMES.ADDRESSES, ['адресный список']);
+    if (!addrSheet) throw new Error('Лист "Адресный список" не найден.');
+
+    const { map } = getCachedHeaders(addrSheet, true);
+    let idColName = 'подъезд. код';
+    if (map[idColName] === undefined) {
+      for (let key in map) if (key.includes('код') && key.includes('подъезд')) idColName = key;
+    }
+    
+    const rowNum = findRowNumberById(addrSheet, idColName, id, map);
+    if (!rowNum) throw new Error(`Адрес с ID [${id}] не найден на листе.`);
+    
+    const statusCol = map['статус'] !== undefined ? map['статус'] + 1 : null;
+    if (!statusCol) throw new Error('Столбец "Статус" не найден.');
+
+    const historyCol = map['история статусов'] !== undefined ? map['история статусов'] + 1 : null;
+
+    const oldStatus = String(addrSheet.getRange(rowNum, statusCol).getValue() || '').trim();
+    
+    if (oldStatus !== newStatus || comment) {
+      let oldHistory = '';
+      if (historyCol) {
+        oldHistory = String(addrSheet.getRange(rowNum, historyCol).getValue() || '').trim();
+      }
+      
+      const newHistory = processStatusChange(oldHistory, oldStatus, newStatus, comment);
+      
+      addrSheet.getRange(rowNum, statusCol).setValue(newStatus);
+      if (historyCol) {
+        addrSheet.getRange(rowNum, historyCol).setValue(newHistory);
+      }
+    } else {
+      addrSheet.getRange(rowNum, statusCol).setValue(newStatus);
+    }
+
+    SpreadsheetApp.flush();
+
+    return { success: true, id: id, newStatus: newStatus };
+  } catch (e) {
+    return { success: false, error: e.message };
+  } finally {
+    SCRIPT_LOCK.releaseLock();
+  }
+}
+
+function saveMdrRecord(id, formData) {
+  let lockAcquired = false;
+  try {
+    SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+    lockAcquired = true;
+    const addrSheet = getCachedSheet('addressSheet', SHEET_NAMES.ADDRESSES, ['адресный список']);
+    if (!addrSheet) throw new Error('Лист не найден.');
+
+    let { headers, map } = getCachedHeaders(addrSheet, true);
+    if (ensureMdrRequiredColumns(addrSheet, headers)) {
+      SpreadsheetApp.flush();
+      const refreshed = getCachedHeaders(addrSheet, true);
+      headers = refreshed.headers;
+      map = refreshed.map;
+    }
+    
+    let idColName = 'подъезд. код';
+    if (map[idColName] === undefined) {
+      for (let key in map) if (key.includes('код') && key.includes('подъезд')) idColName = key;
+    }
+
+    const rowNum = findRowNumberById(addrSheet, idColName, id, map);
+    if (!rowNum) throw new Error('Запись не найдена для сохранения.');
+
+    // 1. Фиксация истории статусов
+    const statusColIdx = map['статус'];
+    const historyColIdx = map['история статусов'];
+    
+    let oldStatus = '';
+    if (statusColIdx !== undefined) {
+      oldStatus = String(addrSheet.getRange(rowNum, statusColIdx + 1).getValue() || '').trim();
+    }
+    
+    let oldHistory = '';
+    if (historyColIdx !== undefined) {
+      oldHistory = String(addrSheet.getRange(rowNum, historyColIdx + 1).getValue() || '').trim();
+    }
+
+    const newStatus = formData['Статус'] !== undefined ? String(formData['Статус']).trim() : oldStatus;
+    const stageComment = formData['Комментарий этапа'] !== undefined ? String(formData['Комментарий этапа']).trim() : '';
+
+    if (oldStatus !== newStatus || stageComment) {
+      const updatedHistory = processStatusChange(oldHistory, oldStatus, newStatus, stageComment);
+      if (historyColIdx !== undefined) {
+        addrSheet.getRange(rowNum, historyColIdx + 1).setValue(updatedHistory);
+      }
+    }
+
+    // 2. Стандартный цикл сохранения остальных полей (с поддержкой синонимов заголовков)
+    for (const [key, value] of Object.entries(formData)) {
+      const keyClean = key.toLowerCase().trim();
+      
+      if (
+        keyClean === idColName.toLowerCase().trim() ||
+        keyClean === 'история статусов' ||
+        keyClean === 'комментарий этапа'
+      ) {
+        continue;
+      }
+
+      const targetCols = new Set();
+      if (map[keyClean] !== undefined) {
+        targetCols.add(map[keyClean]);
+      }
+      const aliasKey = MDR_COLUMN_ALIASES[keyClean];
+      if (aliasKey && map[aliasKey] !== undefined) {
+        targetCols.add(map[aliasKey]);
+      }
+
+      targetCols.forEach(colIdx => {
+        addrSheet.getRange(rowNum, colIdx + 1).setValue(parseValueForWrite(value));
+      });
+    }
+    SpreadsheetApp.flush();
+
+    // Возвращаем обновленный объект карточки для мгновенного рендера на клиенте
+    const rowData = addrSheet.getRange(rowNum, 1, 1, headers.length).getValues()[0];
+    let rowObj = {};
+    for (let c = 0; c < headers.length; c++) {
+      rowObj[String(headers[c]).trim()] = formatValue(rowData[c]);
+    }
+    rowObj.__rowNum = rowNum;
+
+    return { success: true, record: rowObj };
+  } catch (e) {
+    return { success: false, error: e.message };
+  } finally {
+    if (lockAcquired) SCRIPT_LOCK.releaseLock();
+  }
+}
+
+function parseMdrApartments(aptVal) {
+  let result = [];
+  if (aptVal === null || aptVal === undefined || aptVal === '') return result;
+  
+  let str = String(aptVal).trim();
+  if (!str) return result;
+  
+  let parts = str.split(';');
+  parts.forEach(part => {
+    let p = part.trim();
+    if (!p) return;
+    
+    if (p.includes('-')) {
+      let range = p.split('-');
+      let start = parseInt(range[0].replace(/\D/g, ''));
+      let end = parseInt(range[1].replace(/\D/g, ''));
+      if (!isNaN(start) && !isNaN(end) && start <= end) {
+        for (let i = start; i <= end; i++) {
+          result.push(i.toString());
+        }
+      } else {
+        result.push(p); 
+      }
+    } else {
+      result.push(p);
+    }
+  });
+  return result;
+}
+
+function getGenitiveMdrFIO(fio) {
+  if (!fio) return '';
+  let parts = String(fio).trim().split(/\s+/);
+  if (parts.length === 0) return fio;
+  
+  let lastName = parts[0] || '';
+  let firstName = parts[1] || '';
+  let middleName = parts[2] || '';
+
+  if (lastName.endsWith('ов') || lastName.endsWith('ев') || lastName.endsWith('ин') || lastName.endsWith('ын')) lastName += 'а';
+  else if (lastName.endsWith('ова') || lastName.endsWith('ева') || lastName.endsWith('ина') || lastName.endsWith('ына')) lastName = lastName.slice(0, -1) + 'ой';
+  else if (lastName.endsWith('ский') || lastName.endsWith('цкий')) lastName = lastName.slice(0, -2) + 'ого';
+  else if (lastName.endsWith('ская') || lastName.endsWith('цкая')) lastName = lastName.slice(0, -2) + 'ой';
+
+  if (firstName.endsWith('а')) firstName = firstName.slice(0, -1) + 'ы';
+  else if (firstName.endsWith('я')) firstName = firstName.slice(0, -1) + 'и';
+  else if (firstName.endsWith('й') || firstName.endsWith('ь')) firstName = firstName.slice(0, -1) + 'я';
+  else if (firstName && !['а','о','е','и','у','ы','э','ю','я'].includes(firstName.slice(-1).toLowerCase())) firstName += 'а'; 
+
+  if (middleName.endsWith('ич')) middleName += 'а';
+  else if (middleName.endsWith('на')) middleName = middleName.slice(0, -1) + 'ы';
+
+  return [lastName, firstName, middleName].filter(Boolean).join(' ');
+}
+
+function parseMdrEldersGS(str) {
+  let elders = [];
+  if (!str) return elders;
+  
+  let regex = /\[кв\./gi;
+  let matches = [];
+  let match;
+  while ((match = regex.exec(str)) !== null) {
+    matches.push(match.index);
+  }
+  
+  let segments = [];
+  if (matches.length === 0) {
+    segments.push(str);
+  } else {
+    if (matches[0] > 0) {
+      segments.push(str.substring(0, matches[0]));
+    }
+    for (let i = 0; i < matches.length; i++) {
+      let start = matches[i];
+      let end = (i + 1 < matches.length) ? matches[i+1] : str.length;
+      segments.push(str.substring(start, end));
+    }
+  }
+  
+  segments.forEach(seg => {
+    seg = seg.trim();
+    seg = seg.replace(/;+$/, '').trim();
+    if (!seg) return;
+    
+    let apt = "";
+    let name = "";
+    let phone = "";
+    
+    let aptMatch = seg.match(/^\[кв\.\s*([^\]]+)\]/i);
+    if (aptMatch) {
+      apt = aptMatch[1].trim();
+      seg = seg.replace(/^\[кв\.\s*([^\]]+)\]/i, '').trim();
+    }
+    
+    let phoneMatch = seg.match(/;\s*(?:м\.)?тел\.?\s*:?\s*(.*)$/i);
+    if (phoneMatch) {
+      phone = phoneMatch[1].trim();
+      let idx = seg.indexOf(phoneMatch[0]);
+      if (idx !== -1) {
+        seg = seg.substring(0, idx).trim();
+      }
+    } else {
+      let phoneMatchNoSemi = seg.match(/(?:м\.)?тел\.?\s*:?\s*([\d\s\-+()]+)$/i);
+      if (phoneMatchNoSemi) {
+        phone = phoneMatchNoSemi[1].trim();
+        let idx = seg.indexOf(phoneMatchNoSemi[0]);
+        if (idx !== -1) {
+          seg = seg.substring(0, idx).trim();
+        }
+      }
+    }
+    
+    name = seg.replace(/;$/, '').trim();
+    if (apt || name || phone) {
+      elders.push({ apt: apt, name: name, phone: phone });
+    }
+  });
+  
+  return elders;
+}
+
+function parseFirstMdrElder(strVal) {
+  let result = { apt: '', name: '', phone: '' };
+  if (!strVal) return result;
+  let list = parseMdrEldersGS(String(strVal));
+  if (list.length > 0) return list[0];
+  return result;
+}
+
+function generateMdrDocument(id, docTypeName) {
+  try {
+    const addrSheet = getCachedSheet('addressSheet', SHEET_NAMES.ADDRESSES, ['адресный список']);
+    if (!addrSheet) throw new Error('Лист "Адресный список" не найден.');
+
+    const { headers, map } = getCachedHeaders(addrSheet);
+    let idColName = 'подъезд. код';
+    if (map[idColName] === undefined) {
+      for (let key in map) if (key.includes('код') && key.includes('подъезд')) idColName = key;
+    }
+    
+    const rowNum = findRowNumberById(addrSheet, idColName, id, map);
+    if (!rowNum) throw new Error('Адрес не найден в базе.');
+
+    const rowData = addrSheet.getRange(rowNum, 1, 1, headers.length).getValues()[0];
+    let rowObj = {};
+    for (let c = 0; c < headers.length; c++) {
+      rowObj[String(headers[c]).trim()] = formatValue(rowData[c]);
+    }
+
+    const templateId = MDR_DOC_TEMPLATES[docTypeName];
+    if (!templateId) throw new Error('Шаблон не найден для: ' + docTypeName);
+
+    const addressString = rowObj['Подъезд. Адресная строка'] || 'Без адреса';
+    const newDocName = docTypeName + ' ' + addressString;
+    const targetFolder = DriveApp.getFolderById(MDR_DOCS_FOLDER_ID);
+    const templateFile = DriveApp.getFileById(templateId);
+    
+    const newFile = templateFile.makeCopy(newDocName, targetFolder);
+    const newDocId = newFile.getId();
+    const doc = DocumentApp.openById(newDocId);
+    const body = doc.getBody();
+
+    for (let key in rowObj) {
+      if (rowObj[key]) {
+        body.replaceText(`\\{${key}\\}`, String(rowObj[key]));
+      }
+    }
+
+    const elderInfo = parseFirstMdrElder(rowObj['Подъезд. Старший']);
+    const elderNameGenitive = getGenitiveMdrFIO(elderInfo.name);
+
+    body.replaceText(`\\{ФИО старший\\}`, elderInfo.name || '');
+    body.replaceText(`\\{ФИО старшего\\}`, elderInfo.name || '');
+    body.replaceText(`\\{Номер старший\\}`, elderInfo.phone || '');
+    body.replaceText(`\\{Квартира старший\\}`, elderInfo.apt || '');
+    body.replaceText(`\\{Род.падеж ФИО старшего\\}`, elderNameGenitive || '');
+    body.replaceText(`\\{Род.падеж ФИО старший\\}`, elderNameGenitive || '');
+
+    const aptsString = rowObj['Подъезд. Нумерация'] || '';
+    const aptsArray = parseMdrApartments(aptsString);
+
+    if (aptsArray.length > 0) {
+      let tables = body.getTables();
+      
+      for (let i = 0; i < tables.length; i++) {
+        let table = tables[i];
+        let numRows = table.getNumRows();
+        
+        if (numRows < 2) continue; 
+        
+        let tableText = table.getText();
+        if (!tableText.includes('{№ квартиры}')) {
+            continue; 
+        }
+
+        let ppColIdx = -1;
+        let aptColIdx = -1;
+        
+        for (let r = 0; r < numRows - 1; r++) {
+          let row = table.getRow(r);
+          for (let c = 0; c < row.getNumCells(); c++) {
+            let cellText = row.getCell(c).getText().toLowerCase();
+            if (cellText.includes('п/п')) ppColIdx = c;
+            if (cellText.includes('{№ квартиры}')) aptColIdx = c;
+          }
+        }
+
+        if (ppColIdx !== -1 && aptColIdx !== -1) {
+          let templateRow = table.getRow(numRows - 1);
+          
+          for (let k = 0; k < aptsArray.length; k++) {
+            let currentRow = (k === 0) ? templateRow : table.appendTableRow(templateRow.copy());
+            
+            if (ppColIdx < currentRow.getNumCells()) {
+              currentRow.getCell(ppColIdx).setText((k + 1).toString());
+            }
+            if (aptColIdx < currentRow.getNumCells()) {
+              currentRow.getCell(aptColIdx).setText(aptsArray[k]);
+            }
+          }
+        }
+      }
+    }
+
+    body.replaceText('\\{№ квартиры\\}', '№ квартиры');
+    body.replaceText('\\{[^{}]*\\}', ''); 
+
+    doc.saveAndClose();
+    const newDocUrl = newFile.getUrl();
+
+    try {
+        SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+        
+        const docColName = 'Док: ' + docTypeName;
+        const docColIdx = map[docColName.toLowerCase()];
+        if (docColIdx === undefined) throw new Error(`Столбец "${docColName}" не найден. Попробуйте обновить страницу.`);
+        
+        const oldDocUrl = String(rowData[docColIdx] || '').trim();
+        if (oldDocUrl && oldDocUrl.includes('docs.google.com/document/d/')) {
+          try {
+            let oldId = oldDocUrl.match(/[-\w]{25,}/)[0];
+            DriveApp.getFileById(oldId).setTrashed(true);
+          } catch (err) {}
+        }
+        
+        addrSheet.getRange(rowNum, docColIdx + 1).setValue(newDocUrl);
+        SpreadsheetApp.flush();
+    } finally {
+        SCRIPT_LOCK.releaseLock();
+    }
+
+    return { success: true, url: newDocUrl, docType: docTypeName };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+}
+
+function deleteMdrDocument(id, docTypeName) {
+  try {
+    SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+    const addrSheet = getCachedSheet('addressSheet', SHEET_NAMES.ADDRESSES, ['адресный список']);
+    if (!addrSheet) throw new Error('Лист "Адресный список" не найден.');
+
+    const { headers, map } = getCachedHeaders(addrSheet);
+    let idColName = 'подъезд. код';
+    if (map[idColName] === undefined) {
+      for (let key in map) if (key.includes('код') && key.includes('подъезд')) idColName = key;
+    }
+    
+    const rowNum = findRowNumberById(addrSheet, idColName, id, map);
+    if (!rowNum) throw new Error('Адрес не найден в базе.');
+
+    const docColName = 'Док: ' + docTypeName;
+    const docColIdx = map[docColName.toLowerCase()];
+    if (docColIdx === undefined) throw new Error('Столбец документа не найден.');
+
+    const docUrl = String(addrSheet.getRange(rowNum, docColIdx + 1).getValue()).trim();
+    if (docUrl && docUrl.includes('docs.google.com/document/d/')) {
+      let fileId = docUrl.match(/[-\w]{25,}/)[0];
+      DriveApp.getFileById(fileId).setTrashed(true);
+    }
+
+    addrSheet.getRange(rowNum, docColIdx + 1).setValue('');
+    SpreadsheetApp.flush();
+
+    return { success: true, docType: docTypeName };
+  } catch (e) {
+    return { success: false, error: e.message };
+  } finally {
+    SCRIPT_LOCK.releaseLock();
+  }
+}
+
+function handleMdrUpload(data, name) {
+  let tempFileId = null;
+  try {
+    SCRIPT_LOCK.waitLock(LOCK_TIMEOUT);
+    const decoded = Utilities.base64Decode(data);
+    const blob = Utilities.newBlob(decoded, MimeType.MICROSOFT_EXCEL, name);
+    let rawData = [];
+
+    if (name.toLowerCase().endsWith('.csv')) {
+      rawData = Utilities.parseCsv(blob.getDataAsString("windows-1251"));
+    } else {
+      const resource = { title: "[TEMP] " + name, mimeType: MimeType.GOOGLE_SHEETS };
+      const insertedFile = Drive.Files.insert(resource, blob, {convert: true});
+      tempFileId = insertedFile.id;
+      rawData = SpreadsheetApp.openById(tempFileId).getSheets()[0].getDataRange().getValues();
+      DriveApp.getFileById(tempFileId).setTrashed(true);
+      tempFileId = null;
+    }
+
+    if (!rawData || rawData.length < 2) throw new Error("Файл пуст или не содержит данных.");
+
+    const addrSheet = getCachedSheet('addressSheet', SHEET_NAMES.ADDRESSES, ['адресный список']);
+    if (!addrSheet) throw new Error('Лист "Адресный список" не найден.');
+
+    const { headers: sheetHeaders, map: sheetMap } = getCachedHeaders(addrSheet);
+    let idColNameSheet = 'подъезд. код';
+    if (sheetMap[idColNameSheet] === undefined) {
+      for (let key in sheetMap) if (key.includes('код') && key.includes('подъезд')) idColNameSheet = key;
+    }
+    const idIdxSheet = sheetMap[idColNameSheet];
+    if (idIdxSheet === undefined) throw new Error("В базе нет столбца ID (Подъезд. Код).");
+
+    const importHeaders = rawData[0].map(h => String(h).trim().toLowerCase());
+    const importIdIdx = importHeaders.findIndex(h => h === idColNameSheet);
+    if (importIdIdx === -1) throw new Error("В файле загрузки нет столбца 'Подъезд. Код'.");
+
+    const lastRow = addrSheet.getLastRow();
+    let existingData = [];
+    let existingRange = null;
+    
+    if (lastRow > 1) {
+      existingRange = addrSheet.getRange(2, 1, lastRow - 1, sheetHeaders.length);
+      existingData = existingRange.getValues();
+    }
+
+    const existingMap = {};
+    existingData.forEach((row, idx) => {
+      const idVal = String(row[idIdxSheet]).trim();
+      if (idVal) existingMap[idVal] = idx; 
+    });
+
+    let updated = 0;
+    let added = 0;
+    let newRows = [];
+    let isExistingDataModified = false;
+
+    for (let i = 1; i < rawData.length; i++) {
+      const row = rawData[i];
+      const rowId = String(row[importIdIdx]).trim();
+      if (!rowId) continue;
+
+      if (existingMap.hasOwnProperty(rowId)) {
+        const arrIdx = existingMap[rowId];
+        let hasChangesInRow = false;
+
+        for (let c = 0; c < importHeaders.length; c++) {
+          const hName = importHeaders[c];
+          if (hName === 'подъезд. старший') continue;
+          if (hName === idColNameSheet) continue;
+          
+          const sIdx = sheetMap[hName];
+          if (sIdx !== undefined) {
+            const newValue = parseValueForWrite(row[c]);
+            if (existingData[arrIdx][sIdx] !== newValue) {
+              existingData[arrIdx][sIdx] = newValue;
+              hasChangesInRow = true;
+              isExistingDataModified = true;
+            }
+          }
+        }
+        if (hasChangesInRow) updated++;
+      } else {
+        const newRowData = new Array(sheetHeaders.length).fill("");
+        for (let c = 0; c < importHeaders.length; c++) {
+          const hName = importHeaders[c];
+          const sIdx = sheetMap[hName];
+          if (sIdx !== undefined) {
+            let valToWrite = parseValueForWrite(row[c]);
+            if (hName === idColNameSheet) {
+              valToWrite = "'" + String(row[c]).trim();
+            }
+            newRowData[sIdx] = valToWrite;
+          }
+        }
+        newRows.push(newRowData);
+        added++;
+      }
+    }
+    
+    if (isExistingDataModified && existingRange) {
+      existingRange.setValues(existingData); 
+    }
+
+    if (newRows.length > 0) {
+      addrSheet.getRange(lastRow + 1, 1, newRows.length, sheetHeaders.length).setValues(newRows);
+    }
+    
+    SpreadsheetApp.flush();
+    return { success: true, updated: updated, added: added };
+
+  } catch (e) {
+    if (tempFileId) { try { DriveApp.getFileById(tempFileId).setTrashed(true); } catch(err) {} }
+    return { success: false, error: e.message };
+  } finally {
+    SCRIPT_LOCK.releaseLock();
+  }
+}

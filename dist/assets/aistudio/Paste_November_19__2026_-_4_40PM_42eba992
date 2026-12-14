@@ -1,0 +1,2111 @@
+<!-- Стили и библиотеки, необходимые для работы аналитики -->
+<link class="analytic-datepicker-style" rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pikaday/css/pikaday.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    important: '.analytic-root',
+    corePlugins: {
+      preflight: false,
+      visibility: false
+    }
+  };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/pikaday/pikaday.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dayjs@1/dayjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dayjs@1/locale/ru.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+
+<style>
+  /* Защита раскрывающихся блоков Bootstrap (подменю Отчеты и др.) */
+  .collapse.show {
+    visibility: visible !important;
+  }
+
+  /* Локальный сброс вместо глобального Tailwind Preflight — только внутри аналитики */
+  .analytic-root *,
+  .analytic-root ::before,
+  .analytic-root ::after {
+    box-sizing: border-box;
+    border-width: 0;
+    border-style: solid;
+    border-color: #e5e7eb;
+  }
+  .analytic-root h1,
+  .analytic-root h2,
+  .analytic-root h3,
+  .analytic-root h4,
+  .analytic-root h5,
+  .analytic-root h6,
+  .analytic-root p {
+    margin: 0;
+  }
+  .analytic-root button,
+  .analytic-root [type='button'],
+  .analytic-root [type='reset'],
+  .analytic-root [type='submit'] {
+    background-color: transparent;
+    background-image: none;
+  }
+  .analytic-root img,
+  .analytic-root svg {
+    display: block;
+    vertical-align: middle;
+  }
+
+  /* Локальные переопределения для сохранения стилистики Google Store */
+  .analytic-root {
+    font-family: 'Inter', sans-serif;
+    color: #202124;
+  }
+  
+  .analytic-card { 
+    background: #FFFFFF; 
+    border: 1px solid #DADCE0; 
+    border-radius: 24px; 
+    padding: 24px; 
+    box-shadow: none; 
+    transition: all 0.2s ease;
+  }
+  .analytic-card:hover {
+    border-color: #bdc1c6;
+  }
+
+  .analytic-btn-google {
+    border-radius: 9999px;
+    font-weight: 500;
+    letter-spacing: 0.2px;
+    transition: box-shadow 0.2s, background-color 0.2s;
+  }
+
+  .analytic-loader { 
+    border: 4px solid #f3f3f3; 
+    border-top: 4px solid #1A73E8; 
+    border-radius: 50%; 
+    width: 40px; 
+    height: 40px; 
+    animation: analytic-spin 1s linear infinite; 
+  }
+  @keyframes analytic-spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  
+  table.analytic-pivot { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+  table.analytic-pivot th, table.analytic-pivot td { 
+    border-bottom: 1px solid #E8EAED; 
+    border-right: 1px solid #E8EAED;
+    padding: 12px 16px; 
+    text-align: center; 
+    color: #3C4043;
+  }
+  table.analytic-pivot th { 
+    background-color: #FFFFFF; 
+    font-weight: 600; 
+    color: #202124;
+    border-top: 1px solid #E8EAED;
+  }
+  table.analytic-pivot th:first-child { border-top-left-radius: 16px; border-left: 1px solid #E8EAED; }
+  table.analytic-pivot th:last-child { border-top-right-radius: 16px; }
+  
+  table.analytic-pivot td.left-align { 
+    text-align: left; 
+    background-color: #FFFFFF; 
+    font-weight: 500; 
+    position: sticky; 
+    left: 0; 
+    border-left: 1px solid #E8EAED;
+    z-index: 5;
+  }
+
+  /* Стили таблицы управленческого отчёта «Операции СОРК» с двумерным sticky */
+  .sork-scroll-wrap {
+    max-height: 75vh;
+    overflow: auto;
+    position: relative;
+    border-top: 1px solid #E8EAED;
+  }
+  table.sork-table {
+    width: max-content;
+    min-width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 12px;
+    table-layout: fixed;
+  }
+  table.sork-table th,
+  table.sork-table td {
+    box-sizing: border-box;
+    border-bottom: 1px solid #E8EAED;
+    border-right: 1px solid #E8EAED;
+    padding: 7px 10px;
+    text-align: center;
+    white-space: nowrap;
+    color: #3C4043;
+  }
+  table.sork-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background-color: #F8F9FA;
+    font-weight: 600;
+    color: #202124;
+  }
+  table.sork-table thead th.sork-col-decade {
+    background-color: #E8F0FE;
+    color: #174EA6;
+  }
+  table.sork-table thead th.sork-col-month {
+    background-color: #D2E3FC;
+    color: #174EA6;
+    font-weight: 700;
+  }
+  /* Фиксация 1-го и 2-го столбца */
+  table.sork-table .sork-sticky-col1 {
+    position: sticky;
+    left: 0;
+    width: 165px;
+    min-width: 165px;
+    max-width: 165px;
+    text-align: left;
+    vertical-align: top;
+    border-left: 1px solid #E8EAED;
+    z-index: 15;
+    white-space: normal;
+  }
+  table.sork-table .sork-sticky-col2 {
+    position: sticky;
+    left: 165px;
+    width: 245px;
+    min-width: 245px;
+    max-width: 245px;
+    text-align: left;
+    z-index: 15;
+    box-shadow: 2px 0 6px -2px rgba(0, 0, 0, 0.08);
+    white-space: normal;
+  }
+  table.sork-table thead th.sork-sticky-col1,
+  table.sork-table thead th.sork-sticky-col2 {
+    z-index: 30;
+    vertical-align: middle;
+  }
+  table.sork-table .sork-day-col {
+    width: 68px;
+    min-width: 68px;
+  }
+  table.sork-table .sork-summary-col {
+    width: 92px;
+    min-width: 92px;
+  }
+</style>
+
+<!-- Корневой контейнер модуля аналитики -->
+<div class="analytic-root" x-data="analyticApp()" x-init="initAnalytics()">
+  
+  <!-- Внутренний заголовок и панель управления -->
+  <div class="flex flex-col md:flex-row md:items-center justify-between pb-6 border-b border-gray-100 gap-4">
+    <!-- Интегрированная навигация в одну линию без переносов -->
+    <div class="flex bg-gray-100 p-1 rounded-full text-sm self-start flex-nowrap whitespace-nowrap overflow-x-auto max-w-full">
+      <template x-for="item in tabs">
+        <button @click="currentTab = item.id" 
+                :class="{'bg-white shadow-sm text-gray-900 font-semibold': currentTab === item.id, 'text-gray-500 hover:text-gray-900': currentTab !== item.id}" 
+                class="px-5 py-2.5 rounded-full transition-all text-xs sm:text-sm" 
+                x-text="item.label">
+        </button>
+      </template>
+    </div>
+    
+    <!-- Правая панель управления -->
+    <div class="flex flex-col items-end gap-3 flex-shrink-0">
+      <!-- Верхняя строка правой панели: кнопка-иконка фильтров и диапазон дат -->
+      <div class="flex items-center gap-2">
+        <!-- Кнопка фильтров как иконка -->
+        <button @click="showFilters = !showFilters" 
+                class="p-2.5 rounded-full border border-gray-300 hover:bg-gray-100 text-[#3c4043] transition-all flex items-center justify-center relative bg-white"
+                title="Фильтры">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"></path>
+          </svg>
+          <span x-show="activeFiltersCount > 0" class="absolute -top-1 -right-1 bg-blue-600 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full" x-text="activeFiltersCount"></span>
+        </button>
+
+        <!-- Настройка диапазона дат -->
+        <div class="flex items-center space-x-2 bg-gray-50 border border-gray-200 rounded-full px-4 py-1.5 h-[42px]">
+          <input x-ref="analyticDateStart" type="text" placeholder="Дата с" class="bg-transparent text-xs w-24 outline-none border-none py-1 focus:ring-0 text-center">
+          <span class="text-gray-400 text-xs">—</span>
+          <input x-ref="analyticDateEnd" type="text" placeholder="Дата по" class="bg-transparent text-xs w-24 outline-none border-none py-1 focus:ring-0 text-center">
+        </div>
+      </div>
+      
+      <!-- Нижняя строка правой панели: кнопка обновления -->
+      <button @click="fetchData()" class="analytic-btn-google bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 text-xs font-medium">
+        Обновить данные
+      </button>
+    </div>
+  </div>
+
+  <!-- Выдвижная панель фильтров -->
+  <div x-show="showFilters" x-transition.opacity.duration.200ms 
+       class="bg-white border border-gray-200 rounded-2xl p-6 grid grid-cols-1 md:grid-cols-3 gap-6 shadow-sm my-4">
+    
+    <!-- Менеджеры -->
+    <div>
+      <label class="block text-[10px] font-bold text-gray-500 uppercase mb-2 tracking-wider">Менеджеры</label>
+      <div x-data="{ open: false }" @click.outside="open = false" class="relative">
+        <button @click="open = !open" type="button" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs flex justify-between items-center text-left focus:ring-2 focus:ring-blue-100 outline-none">
+          <span class="truncate" x-text="getSelectedLabel(filters.selectedManagers, 'Все менеджеры')"></span>
+          <svg class="w-4 h-4 text-gray-400 ml-2 transform transition-transform" :class="{'rotate-180': open}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+          </svg>
+        </button>
+        <div x-show="open" class="absolute z-50 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg max-h-60 overflow-y-auto p-2" x-transition>
+          <template x-for="opt in options.managers">
+            <label class="flex items-center space-x-2 p-2 hover:bg-gray-50 rounded-lg cursor-pointer text-xs">
+              <input type="checkbox" :value="opt" x-model="filters.selectedManagers" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+              <span class="text-gray-700" x-text="opt"></span>
+            </label>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- Подразделения -->
+    <div>
+      <label class="block text-[10px] font-bold text-gray-500 uppercase mb-2 tracking-wider">Подразделения</label>
+      <div x-data="{ open: false }" @click.outside="open = false" class="relative">
+        <button @click="open = !open" type="button" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs flex justify-between items-center text-left focus:ring-2 focus:ring-blue-100 outline-none">
+          <span class="truncate" x-text="getSelectedLabel(filters.selectedDepts, 'Все подразделения')"></span>
+          <svg class="w-4 h-4 text-gray-400 ml-2 transform transition-transform" :class="{'rotate-180': open}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+          </svg>
+        </button>
+        <div x-show="open" class="absolute z-50 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg max-h-60 overflow-y-auto p-2" x-transition>
+          <template x-for="opt in options.depts">
+            <label class="flex items-center space-x-2 p-2 hover:bg-gray-50 rounded-lg cursor-pointer text-xs">
+              <input type="checkbox" :value="opt" x-model="filters.selectedDepts" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+              <span class="text-gray-700" x-text="opt"></span>
+            </label>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- Группы услуг -->
+    <div>
+      <label class="block text-[10px] font-bold text-gray-500 uppercase mb-2 tracking-wider">Группы услуг</label>
+      <div x-data="{ open: false }" @click.outside="open = false" class="relative">
+        <button @click="open = !open" type="button" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs flex justify-between items-center text-left focus:ring-2 focus:ring-blue-100 outline-none">
+          <span class="truncate" x-text="getSelectedLabel(filters.selectedGroups, 'Все группы')"></span>
+          <svg class="w-4 h-4 text-gray-400 ml-2 transform transition-transform" :class="{'rotate-180': open}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+          </svg>
+        </button>
+        <div x-show="open" class="absolute z-50 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg max-h-60 overflow-y-auto p-2" x-transition>
+          <template x-for="opt in options.groups">
+            <label class="flex items-center space-x-2 p-2 hover:bg-gray-50 rounded-lg cursor-pointer text-xs">
+              <input type="checkbox" :value="opt" x-model="filters.selectedGroups" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+              <span class="text-gray-700" x-text="opt"></span>
+            </label>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <div class="md:col-span-3 flex justify-end">
+      <button @click="resetFilters" class="text-xs text-red-600 hover:bg-red-50 px-4 py-2 rounded-full transition-all">Сбросить все фильтры</button>
+    </div>
+  </div>
+
+  <!-- Рабочая область -->
+  <div class="mt-6">
+    
+    <!-- Индикатор загрузки -->
+    <div x-show="loading" class="flex flex-col items-center justify-center py-24">
+      <div class="analytic-loader mb-6"></div>
+      <div class="text-gray-500 text-sm font-medium">Обновление показателей аналитики...</div>
+    </div>
+
+    <!-- Блок ошибок -->
+    <div x-show="error" class="bg-red-50 border border-red-100 text-red-600 p-4 rounded-2xl mb-8 flex items-center text-sm">
+      <svg class="w-5 h-5 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+      <span><strong>Ошибка:</strong> <span x-text="error"></span></span>
+    </div>
+
+    <!-- Контент дашбордов -->
+    <div x-show="!loading && !error">
+      
+      <!-- ВКЛАДКА: ПРОДАЖИ -->
+      <div x-show="currentTab === 'sales'" class="space-y-6">
+        
+        <!-- Оптимизированный компактный блок KPI -->
+        <div class="analytic-card p-5">
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+            
+            <!-- Левая колонка: Ключевые показатели выручки (5/12 ширины) -->
+            <div class="lg:col-span-5 grid grid-cols-2 lg:grid-cols-1 gap-4">
+              <!-- Выручка бизнес единицы -->
+              <div>
+                <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Выручка бизнес единицы</p>
+                <p class="text-2xl font-semibold text-[#202124] mt-1 tracking-tight" x-text="fmtMoney(data.sales?.kpi?.totalRevenue)"></p>
+              </div>
+              <!-- Собственные продажи -->
+              <div class="lg:border-t lg:pt-3.5 lg:border-gray-100">
+                <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Собственные продажи</p>
+                <div class="flex items-center space-x-2 mt-1 flex-wrap gap-y-1">
+                  <span class="text-xl font-medium text-[#202124]" x-text="fmtMoney(data.sales?.kpi?.revenuePO)"></span>
+                  <span class="px-2 py-0.5 bg-green-50 text-green-700 text-[9px] font-bold rounded-full whitespace-nowrap" x-text="'Доля ' + getShare(data.sales?.kpi?.revenuePO, data.sales?.kpi?.totalRevenue)"></span>
+                </div>
+              </div>
+            </div>
+            
+            <!-- Правая колонка: Выручка по подразделениям (7/12 ширины) -->
+            <div class="lg:col-span-7 lg:border-l lg:pl-6 border-gray-100">
+              <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-2.5">По подразделениям</p>
+              <div class="grid grid-cols-3 gap-3">
+                <template x-for="(amt, dept) in (data.sales?.kpi?.deptRevenue || {})">
+                  <div class="bg-gray-50/50 rounded-xl p-2.5 border border-gray-100 flex flex-col justify-between">
+                    <span class="text-[9px] text-gray-500 font-bold uppercase truncate tracking-wide" x-text="dept || 'Без отдела'"></span>
+                    <div class="mt-1">
+                      <span class="text-sm font-semibold text-gray-800 block" x-text="fmtMoney(amt)"></span>
+                      <span class="text-[9px] text-gray-400 block mt-0.5" x-text="getShare(amt, data.sales?.kpi?.totalRevenue)"></span>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- Выручка на МЕ -->
+        <div class="analytic-card">
+          <h3 class="text-base font-normal text-[#202124] mb-4">Выручка на МЕ (по месяцам)</h3>
+          <div class="h-64 relative">
+            <canvas id="chartME"></canvas>
+          </div>
+        </div>
+
+        <!-- План / Факт -->
+        <div class="analytic-card">
+           <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-2">
+              <h3 class="text-base font-normal text-[#202124]">Выполнение плана</h3>
+              <div class="flex space-x-4 text-xs bg-gray-50 px-4 py-2 rounded-2xl">
+                  <div>План: <span class="font-semibold text-gray-700" x-text="fmtMoney(data.sales?.planFact?.plan)"></span></div>
+                  <div class="border-l border-gray-200 pl-4">Факт: <span class="text-blue-600 font-semibold" x-text="fmtMoney(data.sales?.planFact?.fact)"></span></div>
+                  <div class="border-l border-gray-200 pl-4">Итог: <span class="font-bold text-gray-900" x-text="getShare(data.sales?.planFact?.fact, data.sales?.planFact?.plan)"></span></div>
+               </div>
+           </div>
+           <div class="h-64 relative">
+             <canvas id="chartPlanFact"></canvas>
+           </div>
+        </div>
+
+        <!-- Динамика и Услуги -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="analytic-card">
+            <h3 class="text-base font-normal text-[#202124] mb-4">Динамика продаж</h3>
+            <div class="h-64 relative"><canvas id="chartSalesMonth"></canvas></div>
+          </div>
+          <div class="analytic-card">
+            <h3 class="text-base font-normal text-[#202124] mb-4">Выручка по группам</h3>
+            <div class="h-64 relative"><canvas id="chartGroups"></canvas></div>
+          </div>
+        </div>
+
+        <!-- Менеджеры и Источники -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+           <div class="analytic-card">
+              <h3 class="text-base font-normal text-[#202124] mb-4">Статистика по менеджерам (ОТО и ОРК)</h3>
+              <div class="h-80 relative"><canvas id="chartManagers"></canvas></div>
+           </div>
+           <div class="analytic-card">
+              <h3 class="text-base font-normal text-[#202124] mb-4">Источник продажи</h3>
+              <div class="h-80 relative"><canvas id="chartSources"></canvas></div>
+           </div>
+        </div>
+      </div>
+
+      <!-- ВКЛАДКА: ЛИДЫ -->
+      <div x-show="currentTab === 'leads'" class="space-y-6">
+         
+         <!-- Карточки KPI Лиды -->
+         <div class="grid grid-cols-2 md:grid-cols-4 gap-6">
+            <div class="analytic-card text-center p-5 border border-gray-200">
+               <p class="text-[10px] text-gray-500 uppercase font-bold tracking-widest">Всего сделок</p>
+               <p class="text-3xl font-normal text-[#202124] mt-3" x-text="data.leads?.totalDeals"></p>
+               <p class="text-[9px] text-gray-400 mt-2 bg-gray-50 inline-block px-2 py-0.5 rounded-full">По дате обращения</p>
+            </div>
+            <div class="analytic-card text-center p-5">
+              <p class="text-[10px] text-gray-500 uppercase font-bold tracking-widest">Потенциальных</p>
+              <p class="text-3xl font-normal text-[#F9AB00] mt-3" x-text="data.leads?.potentialDeals"></p>
+              <p class="text-[9px] text-gray-400 mt-2 bg-gray-50 inline-block px-2 py-0.5 rounded-full">Статус Потенциальный</p>
+           </div>
+           <div class="analytic-card text-center p-5">
+              <p class="text-[10px] text-gray-500 uppercase font-bold tracking-widest">Всего продаж</p>
+              <p class="text-3xl font-normal text-[#1E8E3E] mt-3" x-text="data.leads?.totalSales"></p>
+              <p class="text-[9px] text-gray-400 mt-2 bg-gray-50 inline-block px-2 py-0.5 rounded-full">Подкл. + Выполнена</p>
+           </div>
+           <div class="analytic-card text-center p-5">
+              <p class="text-[10px] text-gray-500 uppercase font-bold tracking-widest">Конверсия</p>
+              <p class="text-3xl font-normal text-[#1A73E8] mt-3" x-text="getShare(data.leads?.conversionSuccessCount, data.leads?.conversionTotalCount)"></p>
+              <p class="text-[9px] text-gray-400 mt-2 bg-gray-50 inline-block px-2 py-0.5 rounded-full">Успешные / Все лиды</p>
+           </div>
+         </div>
+
+         <!-- Графики каналов и отказов -->
+         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="analytic-card">
+               <h3 class="text-base font-normal text-[#202124] mb-4">Каналы коммуникации</h3>
+               <div class="h-64 relative"><canvas id="chartChannels"></canvas></div>
+            </div>
+            <div class="analytic-card">
+               <h3 class="text-base font-normal text-[#202124] mb-4">Причины отказов</h3>
+               <div class="h-64 relative"><canvas id="chartRefusals"></canvas></div>
+            </div>
+         </div>
+
+         <!-- Блок «Воронка продаж» (Вертикальное расположение: Сначала график, затем таблица) -->
+         <div class="analytic-card space-y-8">
+            <h3 class="text-base font-normal text-[#202124]">Воронка продаж</h3>
+            
+            <!-- Отрисовка диаграммы сверху (Центрирована) -->
+            <div class="max-w-3xl mx-auto h-72 relative bg-gray-50/50 rounded-2xl p-6 border border-gray-100">
+               <canvas id="chartFunnel"></canvas>
+            </div>
+            
+            <!-- Отрисовка таблицы снизу (На всю ширину с адаптивной прокруткой) -->
+            <div class="overflow-x-auto w-full">
+               <table class="analytic-pivot min-w-full">
+                  <thead>
+                     <tr>
+                        <th class="left-align z-10 bg-gray-50 text-xs w-40 text-left px-4 py-3">Менеджер</th>
+                        <th class="z-10 bg-gray-50 text-xs w-40 border-r text-left px-4 py-3">Метрика</th>
+                        <template x-for="chan in data.leads?.funnel?.channels || []">
+                           <th class="whitespace-nowrap text-xs font-semibold" x-text="chan"></th>
+                        </template>
+                        <th class="whitespace-nowrap text-xs font-semibold bg-gray-50">Итого</th>
+                     </tr>
+                  </thead>
+                  <tbody>
+                     <template x-for="(rowItem, idx) in getFunnelTableRows()">
+                        <tr class="hover:bg-gray-50/50 transition-colors">
+                           <template x-if="rowItem.isFirst">
+                              <td class="left-align border-r text-xs font-semibold text-gray-900 bg-white" 
+                                  rowspan="3" 
+                                  x-text="rowItem.mgr">
+                              </td>
+                           </template>
+                           <td class="border-r text-xs text-left px-4 py-2 text-gray-600 font-medium" 
+                               x-text="rowItem.label">
+                           </td>
+                           <template x-for="chan in data.leads?.funnel?.channels || []">
+                              <td class="text-xs text-center px-4 py-2" 
+                                  x-text="formatFunnelCell(rowItem.data[chan], rowItem.type)">
+                              </td>
+                           </template>
+                           <td class="text-xs text-center px-4 py-2 font-semibold bg-gray-50/50" 
+                               x-text="getFunnelRowTotalFormatted(rowItem.data, rowItem.type)">
+                           </td>
+                        </tr>
+                     </template>
+                     
+                     <template x-for="(gRow, idx) in [
+                        { type: 'totalLeads', label: 'Всего лидов' },
+                        { type: 'progressToSales', label: 'Выход на продажу' },
+                        { type: 'deals', label: 'Сделок' }
+                     ]">
+                        <tr class="bg-gray-100/70 font-semibold text-gray-900">
+                           <template x-if="idx === 0">
+                              <td class="left-align border-r text-xs font-bold bg-gray-100" rowspan="3">Итого</td>
+                           </template>
+                           <td class="border-r text-xs text-left px-4 py-2 font-bold" x-text="gRow.label"></td>
+                           <template x-for="chan in data.leads?.funnel?.channels || []">
+                              <td class="text-xs text-center px-4 py-2 font-bold" x-text="getFunnelGlobalChannelTotalFormatted(gRow.type, chan)"></td>
+                           </template>
+                           <td class="text-xs text-center px-4 py-2 font-extrabold bg-gray-200/50" x-text="getFunnelGrandTotalFormatted(gRow.type)"></td>
+                        </tr>
+                     </template>
+                  </tbody>
+               </table>
+            </div>
+         </div>
+
+         <!-- График СОРК -->
+         <div class="analytic-card">
+           <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-2">
+              <h3 class="text-base font-normal text-[#202124]">Количество операций СОРК</h3>
+              <div class="bg-gray-100 p-1 rounded-full text-xs flex space-x-1 self-start">
+                 <button @click="sorkMode='day'; renderSorkChart()" :class="{'bg-white shadow-sm text-gray-900 font-semibold': sorkMode==='day', 'text-gray-500': sorkMode!=='day'}" class="px-4 py-1.5 rounded-full transition-all">День</button>
+                 <button @click="sorkMode='week'; renderSorkChart()" :class="{'bg-white shadow-sm text-gray-900 font-semibold': sorkMode==='week', 'text-gray-500': sorkMode!=='week'}" class="px-4 py-1.5 rounded-full transition-all">Неделя</button>
+                 <button @click="sorkMode='month'; renderSorkChart()" :class="{'bg-white shadow-sm text-gray-900 font-semibold': sorkMode==='month', 'text-gray-500': sorkMode!=='month'}" class="px-4 py-1.5 rounded-full transition-all">Месяц</button>
+              </div>
+           </div>
+           <div class="h-72 relative"><canvas id="chartSork"></canvas></div>
+         </div>
+      </div>
+
+      <!-- ВКЛАДКА: ТАБЛИЦЫ (Новый отчёт «Операции СОРК» + «Результат отработки») -->
+      <div x-show="currentTab === 'tables'" class="space-y-6">
+         
+         <!-- Сводная таблица 1: Управленческий отчёт «Операции СОРК» (Операции по сотрудникам ОРК/ОТО) -->
+         <div class="analytic-card overflow-hidden p-0">
+           
+           <!-- Шапка карточки и панель управления отчётом СОРК -->
+           <div class="px-6 py-4 border-b border-gray-100 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+              <div class="flex items-center gap-3 flex-wrap">
+                 <h3 class="text-base font-normal text-[#202124]">Операции СОРК (ОРК/ОТО)</h3>
+                 <span x-show="sorkUsingLocalFiles" class="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-medium">
+                    Локальные файлы (CSV/JSON)
+                 </span>
+              </div>
+
+              <!-- Панель инструментов СОРК -->
+              <div class="flex flex-wrap items-center gap-2.5 text-xs">
+                 
+                 <!-- Переключатель детализации столбцов -->
+                 <div class="bg-gray-100 p-1 rounded-full flex items-center">
+                    <button @click="sorkViewMode = 'all'" 
+                            :class="{'bg-white shadow-sm text-gray-900 font-semibold': sorkViewMode === 'all', 'text-gray-500 hover:text-gray-800': sorkViewMode !== 'all'}"
+                            class="px-3 py-1 rounded-full transition-all">Дни + Декады + Месяцы</button>
+                    <button @click="sorkViewMode = 'decades'" 
+                            :class="{'bg-white shadow-sm text-gray-900 font-semibold': sorkViewMode === 'decades', 'text-gray-500 hover:text-gray-800': sorkViewMode !== 'decades'}"
+                            class="px-3 py-1 rounded-full transition-all">Декады и Месяцы</button>
+                    <button @click="sorkViewMode = 'months'" 
+                            :class="{'bg-white shadow-sm text-gray-900 font-semibold': sorkViewMode === 'months', 'text-gray-500 hover:text-gray-800': sorkViewMode !== 'months'}"
+                            class="px-3 py-1 rounded-full transition-all">Только Месяцы</button>
+                 </div>
+
+                 <!-- Фильтр по менеджеру -->
+                 <select x-model="sorkManagerFilter" class="bg-gray-50 border border-gray-200 rounded-full px-3 py-1.5 text-xs text-gray-700 outline-none focus:ring-2 focus:ring-blue-100">
+                    <option value="">Все менеджеры</option>
+                    <template x-for="m in (getActiveSorkReport()?.managers || [])" :key="m">
+                       <option :value="m" x-text="m"></option>
+                    </template>
+                 </select>
+
+                 <!-- Редактируемый дневной план операций -->
+                 <label class="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-full px-3 py-1">
+                    <span class="text-gray-500">План/день:</span>
+                    <input type="number" min="0" step="1" x-model.number="sorkDailyPlan" 
+                           class="w-12 bg-transparent font-semibold text-gray-900 text-center outline-none focus:ring-0">
+                 </label>
+
+                 <!-- Развернуть / Свернуть все группы -->
+                 <div class="flex items-center gap-1">
+                    <button @click="toggleAllSorkGroups(true)" class="px-3 py-1.5 rounded-full border border-gray-200 hover:bg-gray-50 text-gray-700 transition-colors">
+                       Развернуть всё
+                    </button>
+                    <button @click="toggleAllSorkGroups(false)" class="px-3 py-1.5 rounded-full border border-gray-200 hover:bg-gray-50 text-gray-700 transition-colors">
+                       Свернуть всё
+                    </button>
+                 </div>
+
+                 <!-- Кнопка открытия панели загрузки CSV/JSON -->
+                 <button @click="showSorkUpload = !showSorkUpload" 
+                         :class="{'bg-blue-50 border-blue-200 text-blue-700': showSorkUpload, 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50': !showSorkUpload}"
+                         class="px-3 py-1.5 rounded-full border transition-colors flex items-center gap-1.5 font-medium">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+                    </svg>
+                    <span>CSV / JSON</span>
+                 </button>
+              </div>
+           </div>
+
+           <!-- Панель загрузки 4 файлов (CSV / JSON) -->
+           <div x-show="showSorkUpload" x-transition class="px-6 py-4 bg-gray-50/80 border-b border-gray-200">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                 <div class="text-xs text-gray-600">
+                    Загрузите до 4 файлов (<strong>CSV</strong> или <strong>JSON</strong>) для локального пересчёта отчёта «Операции СОРК» за выбранный период дат:
+                 </div>
+                 <button x-show="sorkUsingLocalFiles" @click="clearUploadedSorkFiles()" class="text-xs text-red-600 hover:underline self-start sm:self-auto">
+                    Сбросить файлы и вернуться к основным данным
+                 </button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                 <template x-for="src in [
+                    { key: 'leads', title: '1. Все обращения (E, K, U)' },
+                    { key: 'comms', title: '2. Коммуникации (B, C, D)' },
+                    { key: 'sales', title: '3. Продажи (K, T, U, X, AC)' },
+                    { key: 'keys',  title: '4. Ключи в офисе (A, F, G)' }
+                 ]" :key="src.key">
+                    <label class="bg-white border border-dashed border-gray-300 hover:border-blue-400 rounded-xl p-3 cursor-pointer transition-colors flex flex-col justify-between gap-1.5">
+                       <span class="text-[11px] font-semibold text-gray-700" x-text="src.title"></span>
+                       <span class="text-[11px] text-blue-600 truncate" x-text="sorkUploadedNames[src.key] || 'Выбрать .csv / .json'"></span>
+                       <input type="file" accept=".csv,.json,text/csv,application/json" class="hidden" @change="handleSorkFileUpload($event, src.key)">
+                    </label>
+                 </template>
+              </div>
+           </div>
+
+           <!-- Таблица отчёта «Операции СОРК» -->
+           <div class="sork-scroll-wrap">
+             <table class="sork-table">
+               <thead>
+                 <tr>
+                   <th class="sork-sticky-col1">ФИО / Показатель</th>
+                   <th class="sork-sticky-col2">Канал / Услуга</th>
+                   <template x-for="col in getSorkVisibleColumns()" :key="col.key">
+                     <th :class="{
+                           'sork-day-col': col.type === 'day',
+                           'sork-summary-col sork-col-decade': col.type === 'decade',
+                           'sork-summary-col sork-col-month': col.type === 'month'
+                         }"
+                         x-text="col.label">
+                     </th>
+                   </template>
+                 </tr>
+               </thead>
+               <tbody>
+                 <!-- Если нет менеджеров -->
+                 <template x-if="getSorkVisibleManagers().length === 0">
+                   <tr>
+                     <td class="sork-sticky-col1 bg-white text-gray-400" colspan="2">Нет данных за выбранный период</td>
+                     <td :colspan="Math.max(1, getSorkVisibleColumns().length)" class="text-gray-400 py-8">
+                        Выберите период или загрузите CSV/JSON-файлы с данными ОРК
+                     </td>
+                   </tr>
+                 </template>
+
+                 <!-- Блоки менеджеров (23 строки на менеджера с аккордеонами) -->
+                 <template x-for="row in getSorkTableRows()" :key="row.key">
+                   <tr class="transition-colors hover:brightness-[0.98]" :class="row.rowBgClass">
+                     
+                     <!-- Столбец 1: ФИО менеджера (выводится на 1-й строке блока с динамическим rowspan) -->
+                     <template x-if="row.isFirstInBlock">
+                       <td class="sork-sticky-col1 bg-white font-semibold text-gray-900"
+                           :rowspan="row.blockRowCount"
+                           x-text="row.mgr">
+                       </td>
+                     </template>
+
+                     <!-- Столбец 2: Канал / Услуга / Показатель (с кнопками +/- для сворачиваемых групп) -->
+                     <td class="sork-sticky-col2" :class="row.col2Class">
+                       <div class="flex items-center justify-between gap-2">
+                         <span x-text="row.label" :class="{'pl-4 text-gray-600': row.isSubRow}"></span>
+                         <template x-if="row.toggleGroup">
+                           <button type="button"
+                                   @click="toggleSorkGroup(row.mgr, row.toggleGroup)"
+                                   class="w-5 h-5 rounded border border-gray-300 bg-white hover:bg-gray-100 text-gray-700 flex items-center justify-center font-bold text-xs flex-shrink-0"
+                                   :title="isSorkGroupOpen(row.mgr, row.toggleGroup) ? 'Свернуть детализацию' : 'Развернуть детализацию'"
+                                   x-text="isSorkGroupOpen(row.mgr, row.toggleGroup) ? '−' : '+'">
+                           </button>
+                         </template>
+                       </div>
+                     </td>
+
+                     <!-- Столбцы календаря (Дни / Декады / Месяцы) -->
+                     <template x-for="col in getSorkVisibleColumns()" :key="col.key">
+                       <td :class="getSorkCellClass(row, col)"
+                           :style="getSorkCellStyle(row, col)"
+                           x-text="formatSorkCell(row, col)">
+                       </td>
+                     </template>
+                   </tr>
+                 </template>
+
+                 <!-- Общий итоговый блок ОРК внизу таблицы (5 строк) -->
+                 <template x-for="(orkRow, oIdx) in getSorkOrkRows()" :key="orkRow.key">
+                   <tr :class="orkRow.rowBgClass">
+                     <template x-if="oIdx === 0">
+                       <td class="sork-sticky-col1 bg-slate-100 font-bold text-gray-900 border-t-2 border-t-gray-300"
+                           rowspan="5">
+                         Итого ОРК
+                       </td>
+                     </template>
+                     <td class="sork-sticky-col2 font-bold text-gray-900"
+                         :class="[orkRow.col2Class, oIdx === 0 ? 'border-t-2 border-t-gray-300' : '']"
+                         x-text="orkRow.label">
+                     </td>
+                     <template x-for="col in getSorkVisibleColumns()" :key="col.key">
+                       <td :class="[getSorkOrkCellClass(orkRow, col), oIdx === 0 ? 'border-t-2 border-t-gray-300' : '']"
+                           :style="getSorkOrkCellStyle(orkRow, col)"
+                           x-text="formatSorkOrkCell(orkRow, col)">
+                       </td>
+                     </template>
+                   </tr>
+                 </template>
+               </tbody>
+             </table>
+           </div>
+         </div>
+
+         <!-- Сводная таблица 2: Результат отработки -->
+         <div class="analytic-card overflow-hidden p-0">
+            <div class="px-6 py-4 border-b border-gray-100">
+              <h3 class="text-base font-normal text-[#202124]">Результат отработки</h3>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="analytic-pivot">
+                <thead>
+                  <tr>
+                    <th class="left-align z-10 w-48 bg-gray-50 text-xs">Менеджер</th>
+                    <th class="z-10 w-32 bg-gray-50 text-xs border-r text-left px-4 py-3">Канал</th>
+                    <template x-for="st in data.tables?.statuses">
+                      <th class="whitespace-nowrap text-xs font-semibold" x-text="st"></th>
+                    </template>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="(channels, mgr) in data.tables?.pivotResult">
+                     <template x-for="(rowItem, idx) in getManagerResultRows(channels)">
+                       <tr :class="{
+                             'bg-gray-50/80 font-semibold text-gray-900': rowItem.type === 'total',
+                             'hover:bg-gray-50 transition-colors': rowItem.type === 'channel'
+                           }">
+                          
+                          <template x-if="idx === 0">
+                             <td class="left-align border-r text-xs font-semibold text-gray-900 bg-white" 
+                                 :rowspan="Object.keys(channels).length + 1" 
+                                 x-text="mgr">
+                             </td>
+                          </template>
+                          
+                          <td class="border-r text-xs text-left px-4 py-3" 
+                              :class="{
+                                 'bg-gray-50/80 font-bold': rowItem.type === 'total',
+                                 'bg-white text-gray-600': rowItem.type === 'channel'
+                              }"
+                              x-text="rowItem.label">
+                          </td>
+                          
+                          <template x-for="st in data.tables?.statuses">
+                             <td class="text-xs text-center px-4 py-3"
+                                 :class="{
+                                    'bg-green-50/50 text-green-700 font-medium': rowItem.type === 'channel' && rowItem.data[st],
+                                    'text-green-700 bg-gray-50/80 font-bold': rowItem.type === 'total' && getManagerResultTotal(rowItem.data, st) > 0,
+                                    'bg-gray-50/80': rowItem.type === 'total' && !getManagerResultTotal(rowItem.data, st)
+                                 }"
+                                 x-text="
+                                    rowItem.type === 'channel' ? (rowItem.data[st] || '-') :
+                                    (getManagerResultTotal(rowItem.data, st) || '-')
+                                 ">
+                             </td>
+                          </template>
+
+                       </tr>
+                     </template>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+      </div>
+
+      <!-- ВКЛАДКА: М2.0 -->
+      <div x-show="currentTab === 'm2'" class="space-y-6">
+         <div class="analytic-card text-center py-16">
+            <div class="w-16 h-16 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4">
+               <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
+               </svg>
+            </div>
+            <h3 class="text-lg font-medium text-gray-900 mb-2">Модуль М2.0</h3>
+            <p class="text-sm text-gray-500 max-w-md mx-auto">Раздел находится в стадии разработки. Аналитические показатели по модулю М2.0 будут добавлены позднее.</p>
+         </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+  // Настройка базовых шрифтов Chart.js под стандарты Google
+  Chart.defaults.font.family = "'Inter', sans-serif";
+  Chart.defaults.color = '#5F6368';
+  Chart.defaults.scale.grid.color = '#F1F3F4';
+
+  const SORK_CHANNELS_CONST = [
+    'Исходящий звонок',
+    'Новый визит в офис',
+    'Входящий звонок',
+    'Входящий в мессенджеры',
+    'Заявка ОТО в момент подключения УВБ'
+  ];
+
+  const SORK_SERVICES_CONST = [
+    'УВБ',
+    'АП',
+    'ИД',
+    'Ключи СУ МКД',
+    'Платный ремонт МКД',
+    'СУ ВБ',
+    'Ключи в офисе'
+  ];
+
+  function analyticApp() {
+    return {
+      currentTab: 'sales',
+      tabs: [
+         {id: 'sales', label: 'Продажи'},
+         {id: 'leads', label: 'Лиды'},
+         {id: 'tables', label: 'Таблицы'},
+         {id: 'm2', label: 'М2.0'}
+      ],
+      loading: false,
+      error: null,
+      showFilters: false,
+      
+      data: {},
+      options: { managers:[], groups:[], depts:[] },
+      
+      filters: {
+         startDate: '',
+         endDate: '',
+         selectedManagers: [],
+         selectedDepts: [],
+         selectedGroups: []
+      },
+      
+      sorkMode: 'day',
+      charts: {},
+
+      // Состояние отчёта «Операции СОРК»
+      sorkViewMode: 'all',        // 'all' | 'decades' | 'months'
+      sorkDailyPlan: 50,          // Редактируемый дневной план операций
+      sorkManagerFilter: '',      // Фильтр по одному менеджеру в таблице
+      sorkExpanded: {},           // { [mgr]: { salesByChannel: bool, revenueByService: bool } }
+      showSorkUpload: false,
+      sorkUsingLocalFiles: false,
+      sorkUploadedRaw: { leads: null, comms: null, sales: null, keys: null },
+      sorkUploadedNames: { leads: '', comms: '', sales: '', keys: '' },
+      sorkLocalReport: null,
+
+      get activeFiltersCount() {
+         return this.filters.selectedManagers.length + this.filters.selectedDepts.length + this.filters.selectedGroups.length;
+      },
+
+      initAnalytics() {
+         dayjs.locale('ru');
+         
+         // По умолчанию задаем текущий месяц
+         const startOfMonth = dayjs().startOf('month');
+         const endOfMonth = dayjs().endOf('month');
+         
+         this.filters.startDate = startOfMonth.toDate();
+         this.filters.endDate = endOfMonth.toDate();
+         
+         this.$nextTick(() => {
+            this.$refs.analyticDateStart.value = startOfMonth.format('DD.MM.YYYY');
+            this.$refs.analyticDateEnd.value = endOfMonth.format('DD.MM.YYYY');
+            this.initPickers();
+            this.fetchData();
+         });
+         
+         this.$watch('currentTab', () => {
+            setTimeout(() => {
+               Object.values(this.charts).forEach(c => c.resize());
+            }, 100);
+         });
+      },
+
+      initPickers() {
+         const conf = {
+            format: 'DD.MM.YYYY',
+            toString(date, format) {
+               return dayjs(date).format('DD.MM.YYYY');
+            },
+            parse(dateString, format) {
+               return dayjs(dateString, 'DD.MM.YYYY').toDate();
+            },
+            i18n: { previousMonth:'Пред', nextMonth:'След', months:['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'], weekdays:['Воскресенье','Понедельник','Вторник','Среда','Четверг','Пятница','Суббота'], weekdaysShort:['Вс','Пн','Вт','Ср','Чт','Пт','Сб'] }
+         };
+         new Pikaday({ 
+            ...conf, 
+            field: this.$refs.analyticDateStart, 
+            defaultDate: this.filters.startDate,
+            setDefaultDate: true,
+            onSelect: date => { this.filters.startDate = date; } 
+         });
+         new Pikaday({ 
+            ...conf, 
+            field: this.$refs.analyticDateEnd, 
+            defaultDate: this.filters.endDate,
+            setDefaultDate: true,
+            onSelect: date => { this.filters.endDate = date; } 
+         });
+      },
+
+      getSelectedLabel(selectedList, fallback) {
+         if (!selectedList || selectedList.length === 0) return fallback;
+         if (selectedList.length === 1) return selectedList[0];
+         return `${fallback} (${selectedList.length})`;
+      },
+
+      // --- Методы для отчёта «Операции СОРК» ---
+      getActiveSorkReport() {
+         if (this.sorkUsingLocalFiles && this.sorkLocalReport) {
+            return this.sorkLocalReport;
+         }
+         return this.data.tables?.sorkReport || null;
+      },
+
+      getSorkVisibleColumns() {
+         const report = this.getActiveSorkReport();
+         if (!report || !report.columns) return [];
+         if (this.sorkViewMode === 'decades') {
+            return report.columns.filter(c => c.type === 'decade' || c.type === 'month');
+         }
+         if (this.sorkViewMode === 'months') {
+            return report.columns.filter(c => c.type === 'month');
+         }
+         return report.columns;
+      },
+
+      getSorkVisibleManagers() {
+         const report = this.getActiveSorkReport();
+         if (!report || !report.managers) return [];
+         if (this.sorkManagerFilter) {
+            return report.managers.filter(m => m === this.sorkManagerFilter);
+         }
+         return report.managers;
+      },
+
+      isSorkGroupOpen(mgr, groupName) {
+         if (!this.sorkExpanded[mgr]) return true; // По умолчанию группы развёрнуты
+         if (this.sorkExpanded[mgr][groupName] === undefined) return true;
+         return this.sorkExpanded[mgr][groupName];
+      },
+
+      toggleSorkGroup(mgr, groupName) {
+         if (!this.sorkExpanded[mgr]) {
+            this.sorkExpanded[mgr] = { salesByChannel: true, revenueByService: true };
+         }
+         this.sorkExpanded[mgr][groupName] = !this.isSorkGroupOpen(mgr, groupName);
+      },
+
+      toggleAllSorkGroups(expand) {
+         const report = this.getActiveSorkReport();
+         if (!report || !report.managers) return;
+         const next = {};
+         report.managers.forEach(mgr => {
+            next[mgr] = { salesByChannel: expand, revenueByService: expand };
+         });
+         this.sorkExpanded = next;
+      },
+
+      // Вычисление значения ячейки менеджера (с учетом редактируемого sorkDailyPlan)
+      getSorkManagerCellValue(mgr, col, row) {
+         const report = this.getActiveSorkReport();
+         const cell = report?.byManager?.[mgr]?.byCol?.[col.key];
+         if (!cell) return null;
+
+         const dailyPlan = Math.max(0, Number(this.sorkDailyPlan) || 0);
+         const daysInCol = col.type === 'day' ? 1 : (col.dateKeys ? col.dateKeys.length : 1);
+         const planOps = dailyPlan * daysInCol;
+
+         switch (row.type) {
+            case 'ops_channel': return cell.opsByChannel?.[row.subKey] || 0;
+            case 'total_ops':   return cell.totalOps || 0;
+            case 'sales_count': return cell.salesCount || 0;
+            case 'sales_channel': return cell.salesByChannel?.[row.subKey] || 0;
+            case 'total_revenue': return cell.totalRevenue || 0;
+            case 'rev_service': return cell.revenueByService?.[row.subKey] || 0;
+            case 'plan_ops':    return planOps;
+            case 'plan_pct':    return planOps > 0 ? ((cell.totalOps / planOps) * 100) : null;
+            case 'eff_pct':     return cell.totalOps > 0 ? ((cell.salesCount / cell.totalOps) * 100) : null;
+            default: return null;
+         }
+      },
+
+      // Построение одномерного массива строк таблицы для всех видимых менеджеров (23 строки на менеджера при развёрнутых группах)
+      getSorkTableRows() {
+         const report = this.getActiveSorkReport();
+         if (!report) return [];
+         const managers = this.getSorkVisibleManagers();
+         const channels = report.channels || SORK_CHANNELS_CONST;
+         const services = report.services || SORK_SERVICES_CONST;
+         const rows = [];
+
+         managers.forEach(mgr => {
+            const mgrRows = [];
+            const showSalesCh = this.isSorkGroupOpen(mgr, 'salesByChannel');
+            const showRevSvc = this.isSorkGroupOpen(mgr, 'revenueByService');
+
+            // Строки 1–5: Операции по 5 каналам
+            channels.forEach((ch, idx) => {
+               mgrRows.push({
+                  key: `${mgr}|ops_ch|${ch}`,
+                  mgr,
+                  type: 'ops_channel',
+                  subKey: ch,
+                  label: ch,
+                  fmt: 'int',
+                  isFirstInBlock: idx === 0,
+                  isSubRow: false,
+                  rowBgClass: 'bg-white',
+                  col2Class: 'bg-white text-gray-700'
+               });
+            });
+
+            // Строка 6: Итого операций <ФИО>
+            mgrRows.push({
+               key: `${mgr}|total_ops`,
+               mgr,
+               type: 'total_ops',
+               label: `Итого операций ${mgr}`,
+               fmt: 'int',
+               isFirstInBlock: false,
+               rowBgClass: 'bg-blue-50/40 font-semibold text-gray-900',
+               col2Class: 'bg-blue-50 text-gray-900 font-semibold'
+            });
+
+            // Строка 7: Количество продаж (кнопка сворачивания строк 8–12)
+            mgrRows.push({
+               key: `${mgr}|sales_count`,
+               mgr,
+               type: 'sales_count',
+               label: 'Количество продаж',
+               fmt: 'int',
+               toggleGroup: 'salesByChannel',
+               isFirstInBlock: false,
+               rowBgClass: 'bg-slate-50 font-semibold text-gray-900',
+               col2Class: 'bg-slate-100 text-gray-900 font-semibold'
+            });
+
+            // Строки 8–12 (сворачиваемая группа): Продажи по каналам
+            if (showSalesCh) {
+               channels.forEach(ch => {
+                  mgrRows.push({
+                     key: `${mgr}|sales_ch|${ch}`,
+                     mgr,
+                     type: 'sales_channel',
+                     subKey: ch,
+                     label: ch,
+                     fmt: 'int',
+                     isFirstInBlock: false,
+                     isSubRow: true,
+                     rowBgClass: 'bg-white',
+                     col2Class: 'bg-white text-gray-600'
+                  });
+               });
+            }
+
+            // Строка 13: Сумма продаж (кнопка сворачивания строк 14–20)
+            mgrRows.push({
+               key: `${mgr}|total_revenue`,
+               mgr,
+               type: 'total_revenue',
+               label: 'Сумма продаж',
+               fmt: 'money',
+               toggleGroup: 'revenueByService',
+               isFirstInBlock: false,
+               rowBgClass: 'bg-emerald-50/40 font-semibold text-gray-900',
+               col2Class: 'bg-emerald-50 text-gray-900 font-semibold'
+            });
+
+            // Строки 14–20 (сворачиваемая группа): Продажи по услугам
+            if (showRevSvc) {
+               services.forEach(svc => {
+                  mgrRows.push({
+                     key: `${mgr}|rev_svc|${svc}`,
+                     mgr,
+                     type: 'rev_service',
+                     subKey: svc,
+                     label: svc,
+                     fmt: 'money',
+                     isFirstInBlock: false,
+                     isSubRow: true,
+                     rowBgClass: 'bg-white',
+                     col2Class: 'bg-white text-gray-600'
+                  });
+               });
+            }
+
+            // Строка 21: План операций
+            mgrRows.push({
+               key: `${mgr}|plan_ops`,
+               mgr,
+               type: 'plan_ops',
+               label: 'План операций',
+               fmt: 'int',
+               isFirstInBlock: false,
+               rowBgClass: 'bg-gray-50 font-medium text-gray-800',
+               col2Class: 'bg-gray-100 text-gray-800 font-medium'
+            });
+
+            // Строка 22: % Выполнения плана по операциям
+            mgrRows.push({
+               key: `${mgr}|plan_pct`,
+               mgr,
+               type: 'plan_pct',
+               label: '% Выполнения плана по операциям',
+               fmt: 'pct',
+               heatmap: 'plan',
+               isFirstInBlock: false,
+               rowBgClass: 'bg-white font-semibold',
+               col2Class: 'bg-gray-50 text-gray-900 font-semibold'
+            });
+
+            // Строка 23: % Эффективности
+            mgrRows.push({
+               key: `${mgr}|eff_pct`,
+               mgr,
+               type: 'eff_pct',
+               label: '% Эффективности',
+               fmt: 'pct',
+               heatmap: 'eff',
+               isFirstInBlock: false,
+               rowBgClass: 'bg-white font-semibold',
+               col2Class: 'bg-gray-50 text-gray-900 font-semibold'
+            });
+
+            const count = mgrRows.length;
+            mgrRows.forEach(r => {
+               r.blockRowCount = count;
+               rows.push(r);
+            });
+         });
+
+         return rows;
+      },
+
+      // Строки общего итогового блока ОРК внизу таблицы
+      getSorkOrkRows() {
+         return [
+            { key: 'ork|total_ops',   type: 'total_ops',   label: 'Итого операций ОРК',            fmt: 'int', rowBgClass: 'bg-blue-50/70 font-bold text-gray-900',   col2Class: 'bg-blue-100/80' },
+            { key: 'ork|total_sales', type: 'total_sales', label: 'Итого продаж ОРК',              fmt: 'int', rowBgClass: 'bg-slate-100/80 font-bold text-gray-900', col2Class: 'bg-slate-200/70' },
+            { key: 'ork|total_plan',  type: 'total_plan',  label: 'Итого план по операциям ОРК',   fmt: 'int', rowBgClass: 'bg-gray-100/80 font-bold text-gray-900',  col2Class: 'bg-gray-200/70' },
+            { key: 'ork|plan_pct',    type: 'plan_pct',    label: 'Выполнение плана по операциям', fmt: 'pct', heatmap: 'plan', rowBgClass: 'bg-white font-bold', col2Class: 'bg-gray-100' },
+            { key: 'ork|eff_pct',     type: 'eff_pct',     label: 'Эффективность ОРК',             fmt: 'pct', heatmap: 'eff',  rowBgClass: 'bg-white font-bold', col2Class: 'bg-gray-100' }
+         ];
+      },
+
+      getSorkOrkCellValue(col, orkRow) {
+         const report = this.getActiveSorkReport();
+         const managers = this.getSorkVisibleManagers();
+         if (!report || managers.length === 0) return null;
+
+         let sumOps = 0;
+         let sumSales = 0;
+         let sumPlan = 0;
+         const dailyPlan = Math.max(0, Number(this.sorkDailyPlan) || 0);
+         const daysInCol = col.type === 'day' ? 1 : (col.dateKeys ? col.dateKeys.length : 1);
+
+         managers.forEach(mgr => {
+            const cell = report.byManager?.[mgr]?.byCol?.[col.key];
+            if (cell) {
+               sumOps += (cell.totalOps || 0);
+               sumSales += (cell.salesCount || 0);
+            }
+            sumPlan += dailyPlan * daysInCol;
+         });
+
+         switch (orkRow.type) {
+            case 'total_ops':   return sumOps;
+            case 'total_sales': return sumSales;
+            case 'total_plan':  return sumPlan;
+            case 'plan_pct':    return sumPlan > 0 ? ((sumOps / sumPlan) * 100) : null;
+            case 'eff_pct':     return sumOps > 0 ? ((sumSales / sumOps) * 100) : null;
+            default: return null;
+         }
+      },
+
+      formatSorkValue(val, fmt) {
+         if (val === null || val === undefined || Number.isNaN(val)) return '—';
+         if (fmt === 'money') {
+            return Math.round(val).toLocaleString('ru-RU') + ' ₽';
+         }
+         if (fmt === 'pct') {
+            return val.toFixed(2).replace('.', ',') + '%';
+         }
+         return Math.round(val).toLocaleString('ru-RU');
+      },
+
+      formatSorkCell(row, col) {
+         const val = this.getSorkManagerCellValue(row.mgr, col, row);
+         return this.formatSorkValue(val, row.fmt);
+      },
+
+      formatSorkOrkCell(orkRow, col) {
+         const val = this.getSorkOrkCellValue(col, orkRow);
+         return this.formatSorkValue(val, orkRow.fmt);
+      },
+
+      getSorkCellClass(row, col) {
+         if (row.heatmap) return 'font-semibold';
+         if (col.type === 'month') return 'bg-indigo-50/70 font-semibold text-gray-900';
+         if (col.type === 'decade') return 'bg-blue-50/50 font-medium text-gray-900';
+         return '';
+      },
+
+      getSorkOrkCellClass(orkRow, col) {
+         if (orkRow.heatmap) return 'font-bold';
+         if (col.type === 'month') return 'bg-indigo-100/70 font-bold text-gray-900';
+         if (col.type === 'decade') return 'bg-blue-100/60 font-bold text-gray-900';
+         return 'font-bold';
+      },
+
+      // Тепловая карта (красный -> жёлтый -> зелёный)
+      getHeatmapStyle(pct, kind) {
+         if (pct === null || pct === undefined || Number.isNaN(pct)) {
+            return 'background-color: #F8F9FA; color: #9AA0A6;';
+         }
+         const targetMax = kind === 'plan' ? 100 : 20;
+         const ratio = Math.max(0, Math.min(1, pct / targetMax));
+         // От 0 (красный, hue=0) через 0.5 (жёлтый, hue=48) к 1 (зелёный, hue=130)
+         const hue = Math.round(ratio * 130);
+         return `background-color: hsl(${hue}, 78%, 88%); color: #1F2937;`;
+      },
+
+      getSorkCellStyle(row, col) {
+         if (!row.heatmap) return '';
+         const val = this.getSorkManagerCellValue(row.mgr, col, row);
+         return this.getHeatmapStyle(val, row.heatmap);
+      },
+
+      getSorkOrkCellStyle(orkRow, col) {
+         if (!orkRow.heatmap) return '';
+         const val = this.getSorkOrkCellValue(col, orkRow);
+         return this.getHeatmapStyle(val, orkRow.heatmap);
+      },
+
+      // --- Локальная загрузка 4 CSV/JSON файлов и расчёт в браузере ---
+      handleSorkFileUpload(event, sourceKey) {
+         const file = event.target.files?.[0];
+         if (!file) return;
+         const reader = new FileReader();
+         reader.onload = e => {
+            try {
+               const text = String(e.target.result || '');
+               const parsed = file.name.toLowerCase().endsWith('.json')
+                  ? this.parseJsonTable(text)
+                  : this.parseCsvTable(text);
+               this.sorkUploadedRaw[sourceKey] = parsed;
+               this.sorkUploadedNames[sourceKey] = `${file.name} (${parsed.data.length} стр.)`;
+               this.sorkUsingLocalFiles = true;
+               this.recomputeLocalSorkReport();
+            } catch (err) {
+               alert('Ошибка чтения файла ' + file.name + ': ' + err.message);
+            }
+         };
+         reader.readAsText(file, 'UTF-8');
+      },
+
+      clearUploadedSorkFiles() {
+         this.sorkUploadedRaw = { leads: null, comms: null, sales: null, keys: null };
+         this.sorkUploadedNames = { leads: '', comms: '', sales: '', keys: '' };
+         this.sorkUsingLocalFiles = false;
+         this.sorkLocalReport = null;
+         this.sorkManagerFilter = '';
+      },
+
+      parseJsonTable(text) {
+         const raw = JSON.parse(text.replace(/^\uFEFF/, ''));
+         if (Array.isArray(raw)) {
+            if (raw.length === 0) return { headers: [], data: [] };
+            if (Array.isArray(raw[0])) {
+               const headers = raw[0].map(h => String(h || '').trim().toLowerCase());
+               return { headers, data: raw.slice(1) };
+            }
+            const keys = Object.keys(raw[0]);
+            const headers = keys.map(k => k.trim().toLowerCase());
+            const data = raw.map(obj => keys.map(k => obj[k]));
+            return { headers, data };
+         }
+         if (raw && Array.isArray(raw.data) && Array.isArray(raw.headers)) {
+            return {
+               headers: raw.headers.map(h => String(h || '').trim().toLowerCase()),
+               data: raw.data
+            };
+         }
+         throw new Error('Неподдерживаемая структура JSON (ожидается массив объектов или массивов).');
+      },
+
+      parseCsvTable(text) {
+         const clean = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+         const firstLine = clean.split('\n')[0] || '';
+         const semiCount = (firstLine.match(/;/g) || []).length;
+         const commaCount = (firstLine.match(/,/g) || []).length;
+         const delim = semiCount > commaCount ? ';' : ',';
+
+         const rows = [];
+         let row = [];
+         let cell = '';
+         let inQuotes = false;
+
+         for (let i = 0; i < clean.length; i++) {
+            const ch = clean[i];
+            if (ch === '"') {
+               if (inQuotes && clean[i + 1] === '"') {
+                  cell += '"';
+                  i++;
+               } else {
+                  inQuotes = !inQuotes;
+               }
+            } else if (ch === delim && !inQuotes) {
+               row.push(cell);
+               cell = '';
+            } else if (ch === '\n' && !inQuotes) {
+               row.push(cell);
+               if (row.some(v => v.trim() !== '')) rows.push(row);
+               row = [];
+               cell = '';
+            } else {
+               cell += ch;
+            }
+         }
+         if (cell.length > 0 || row.length > 0) {
+            row.push(cell);
+            if (row.some(v => v.trim() !== '')) rows.push(row);
+         }
+         if (rows.length === 0) return { headers: [], data: [] };
+         const headers = rows[0].map(h => String(h || '').trim().toLowerCase());
+         return { headers, data: rows.slice(1) };
+      },
+
+      recomputeLocalSorkReport() {
+         const startD = this.parseClientDate(this.$refs.analyticDateStart?.value || this.filters.startDate);
+         const endD = this.parseClientDate(this.$refs.analyticDateEnd?.value || this.filters.endDate);
+         if (startD) startD.setHours(0, 0, 0, 0);
+         if (endD) endD.setHours(23, 59, 59, 999);
+
+         const findCol = (headers, candidates, fallbackIdx) => {
+            for (const c of candidates) {
+               const idx = headers.indexOf(c);
+               if (idx !== -1) return idx;
+               const sub = headers.findIndex(h => h.includes(c));
+               if (sub !== -1) return sub;
+            }
+            return (fallbackIdx !== undefined && headers.length > fallbackIdx) ? fallbackIdx : -1;
+         };
+
+         const normSpaces = v => String(v || '').replace(/\s+/g, ' ').trim();
+         const normChannel = raw => {
+            const s = normSpaces(raw);
+            if (!s) return null;
+            const low = s.toLowerCase();
+            if (low === 'новый визит в офисе') return 'Новый визит в офис';
+            if (low === 'входящие мессенджеры') return 'Входящий в мессенджеры';
+            return SORK_CHANNELS_CONST.find(c => c.toLowerCase() === low) || null;
+         };
+         const normService = raw => {
+            const s = normSpaces(raw);
+            if (!s) return null;
+            const low = s.toLowerCase();
+            return SORK_SERVICES_CONST.find(sv => sv.toLowerCase() === low) || null;
+         };
+         const parseNum = v => {
+            if (typeof v === 'number') return v;
+            const n = parseFloat(String(v || '').replace(/\s/g, '').replace(/,/g, '.').replace(/[^\d.-]/g, ''));
+            return Number.isNaN(n) ? 0 : n;
+         };
+         const inRange = d => {
+            if (!d || Number.isNaN(d.getTime())) return false;
+            if (startD && d < startD) return false;
+            if (endD && d > endD) return false;
+            return true;
+         };
+
+         const rawByMgr = {};
+         const ensureBucket = (mgr, dateKey) => {
+            if (!rawByMgr[mgr]) rawByMgr[mgr] = {};
+            if (!rawByMgr[mgr][dateKey]) {
+               const opsByChannel = {};
+               const salesByChannel = {};
+               SORK_CHANNELS_CONST.forEach(c => { opsByChannel[c] = 0; salesByChannel[c] = 0; });
+               const revenueByService = {};
+               SORK_SERVICES_CONST.forEach(s => { revenueByService[s] = 0; });
+               rawByMgr[mgr][dateKey] = { opsByChannel, salesCount: 0, salesByChannel, revenueByService };
+            }
+            return rawByMgr[mgr][dateKey];
+         };
+
+         // 1. Все обращения (E=4, K=10, U=20)
+         const leads = this.sorkUploadedRaw.leads;
+         if (leads?.data?.length) {
+            const cDate = findCol(leads.headers, ['дата обращения'], 4);
+            const cChan = findCol(leads.headers, ['канал коммуникации с клиентом', 'канал'], 10);
+            const cMgr = findCol(leads.headers, ['фио ответственного менеджера', 'менеджер'], 20);
+            leads.data.forEach(r => {
+               const d = this.parseClientDate(r[cDate]);
+               if (!inRange(d)) return;
+               const mgr = normSpaces(r[cMgr]);
+               const chan = normChannel(r[cChan]);
+               if (!mgr || !chan) return;
+               ensureBucket(mgr, dayjs(d).format('YYYY-MM-DD')).opsByChannel[chan]++;
+            });
+         }
+
+         // 2. Коммуникации (B=1, C=2, D=3)
+         const comms = this.sorkUploadedRaw.comms;
+         if (comms?.data?.length) {
+            const cDate = findCol(comms.headers, ['дата коммуникации', 'дата'], 1);
+            const cMgr = findCol(comms.headers, ['фио ответственного менеджера', 'менеджер'], 2);
+            const cType = findCol(comms.headers, ['тип коммуникации', 'канал коммуникации', 'тип'], 3);
+            comms.data.forEach(r => {
+               const d = this.parseClientDate(r[cDate]);
+               if (!inRange(d)) return;
+               const mgr = normSpaces(r[cMgr]);
+               const chan = normChannel(r[cType]);
+               if (!mgr || !chan) return;
+               ensureBucket(mgr, dayjs(d).format('YYYY-MM-DD')).opsByChannel[chan]++;
+            });
+         }
+
+         // 3. Продажи (K=10, T=19, U=20, X=23, AC=28)
+         const sales = this.sorkUploadedRaw.sales;
+         if (sales?.data?.length) {
+            const cChan = findCol(sales.headers, ['канал коммуникации с клиентом', 'канал'], 10);
+            const cDate = findCol(sales.headers, ['дата подключения'], 19);
+            const cMgr = findCol(sales.headers, ['фио ответственного менеджера', 'менеджер'], 20);
+            const cRev = findCol(sales.headers, ['общая стоимость продажи', 'стоимость'], 23);
+            const cGrp = findCol(sales.headers, ['группа услуг'], 28);
+            sales.data.forEach(r => {
+               const d = this.parseClientDate(r[cDate]);
+               if (!inRange(d)) return;
+               const mgr = normSpaces(r[cMgr]);
+               if (!mgr) return;
+               const bucket = ensureBucket(mgr, dayjs(d).format('YYYY-MM-DD'));
+               bucket.salesCount++;
+               const chan = normChannel(r[cChan]);
+               if (chan) bucket.salesByChannel[chan]++;
+               const svc = normService(r[cGrp]);
+               if (svc && svc !== 'Ключи в офисе') {
+                  bucket.revenueByService[svc] += parseNum(r[cRev]);
+               }
+            });
+         }
+
+         // 4. Продажи ключей в офисе (A=0, F=5, G=6)
+         const keys = this.sorkUploadedRaw.keys;
+         if (keys?.data?.length) {
+            const cDate = findCol(keys.headers, ['дата продажи', 'дата'], 0);
+            const cSum = findCol(keys.headers, ['сумма', 'стоимость'], 5);
+            const cMgr = findCol(keys.headers, ['фио ответственного менеджера', 'менеджер'], 6);
+            keys.data.forEach(r => {
+               const d = this.parseClientDate(r[cDate]);
+               if (!inRange(d)) return;
+               const mgr = normSpaces(r[cMgr]);
+               if (!mgr) return;
+               const bucket = ensureBucket(mgr, dayjs(d).format('YYYY-MM-DD'));
+               bucket.opsByChannel['Новый визит в офис']++;
+               bucket.salesCount++;
+               bucket.salesByChannel['Новый визит в офис']++;
+               bucket.revenueByService['Ключи в офисе'] += parseNum(r[cSum]);
+            });
+         }
+
+         const sDate = startD ? dayjs(startD) : dayjs().startOf('month');
+         const eDate = endD ? dayjs(endD) : dayjs().endOf('month');
+         this.sorkLocalReport = this.buildSorkReportFromRaw(rawByMgr, sDate, eDate);
+      },
+
+      parseClientDate(v) {
+         if (!v) return null;
+         if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : new Date(v.getTime());
+         const s = String(v).trim();
+         const mRu = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+         if (mRu) return new Date(+mRu[3], +mRu[2] - 1, +mRu[1], +(mRu[4]||0), +(mRu[5]||0), +(mRu[6]||0));
+         const mIso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+         if (mIso) return new Date(+mIso[1], +mIso[2] - 1, +mIso[3], +(mIso[4]||0), +(mIso[5]||0), +(mIso[6]||0));
+         return null;
+      },
+
+      buildSorkReportFromRaw(rawByMgr, startDayjs, endDayjs) {
+         const MONTH_NAMES = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+         const days = [];
+         let cur = startDayjs.startOf('day');
+         const end = endDayjs.startOf('day');
+         while (cur.isBefore(end) || cur.isSame(end, 'day')) {
+            days.push(cur.format('YYYY-MM-DD'));
+            cur = cur.add(1, 'day');
+            if (days.length > 370) break;
+         }
+
+         const columns = [];
+         const decadeBuckets = {};
+         const monthBuckets = {};
+         const emittedDecades = {};
+
+         days.forEach((dk, idx) => {
+            const [yStr, mStr, dStr] = dk.split('-');
+            const year = +yStr, month = +mStr, dayNum = +dStr;
+            const monthKey = `${yStr}-${mStr}`;
+            const decade = dayNum <= 10 ? 1 : (dayNum <= 20 ? 2 : 3);
+            const lastDayOfMonth = new Date(year, month, 0).getDate();
+
+            if (!decadeBuckets[monthKey]) decadeBuckets[monthKey] = { 1: [], 2: [], 3: [] };
+            if (!monthBuckets[monthKey]) monthBuckets[monthKey] = [];
+            decadeBuckets[monthKey][decade].push(dk);
+            monthBuckets[monthKey].push(dk);
+
+            columns.push({ key: dk, type: 'day', label: `${dStr}.${mStr}`, monthKey, decade });
+
+            const nextDk = days[idx + 1] || null;
+            const isLastInSlice = !nextDk || nextDk.slice(0, 7) !== monthKey;
+
+            if (dayNum === 10 || dayNum === 20 || dayNum === lastDayOfMonth || isLastInSlice) {
+               const decKey = `${monthKey}_D${decade}`;
+               if (!emittedDecades[decKey]) {
+                  emittedDecades[decKey] = true;
+                  columns.push({
+                     key: decKey, type: 'decade', label: `${decade} декада`, monthKey, decade,
+                     dateKeys: decadeBuckets[monthKey][decade].slice()
+                  });
+               }
+            }
+            if (dayNum === lastDayOfMonth || isLastInSlice) {
+               columns.push({
+                  key: `${monthKey}_M`, type: 'month',
+                  label: `${MONTH_NAMES[month - 1]} ${yStr.slice(-2)}`,
+                  monthKey, dateKeys: monthBuckets[monthKey].slice()
+               });
+            }
+         });
+
+         const preferred = ['Трошина Ю. А.', 'Деньгина Л. Н.', 'Вдовина Н. В.'];
+         const managers = Object.keys(rawByMgr).sort((a, b) => {
+            const ia = preferred.indexOf(a), ib = preferred.indexOf(b);
+            if (ia !== -1 && ib !== -1) return ia - ib;
+            if (ia !== -1) return -1;
+            if (ib !== -1) return 1;
+            return a.localeCompare(b, 'ru');
+         });
+
+         const emptyMetric = () => {
+            const opsByChannel = {}, salesByChannel = {}, revenueByService = {};
+            SORK_CHANNELS_CONST.forEach(c => { opsByChannel[c] = 0; salesByChannel[c] = 0; });
+            SORK_SERVICES_CONST.forEach(s => { revenueByService[s] = 0; });
+            return { opsByChannel, totalOps: 0, salesCount: 0, salesByChannel, revenueByService, totalRevenue: 0, planOps: 0 };
+         };
+         const finalize = m => {
+            m.totalOps = SORK_CHANNELS_CONST.reduce((s, c) => s + m.opsByChannel[c], 0);
+            m.totalRevenue = SORK_SERVICES_CONST.reduce((s, sv) => s + m.revenueByService[sv], 0);
+            m.planPct = m.planOps > 0 ? +((m.totalOps / m.planOps) * 100).toFixed(2) : null;
+            m.efficiencyPct = m.totalOps > 0 ? +((m.salesCount / m.totalOps) * 100).toFixed(2) : null;
+            return m;
+         };
+
+         const byManager = {};
+         managers.forEach(mgr => {
+            byManager[mgr] = { byCol: {} };
+            const srcDays = rawByMgr[mgr] || {};
+            days.forEach(dk => {
+               const m = emptyMetric();
+               const src = srcDays[dk];
+               if (src) {
+                  SORK_CHANNELS_CONST.forEach(c => {
+                     m.opsByChannel[c] = src.opsByChannel[c] || 0;
+                     m.salesByChannel[c] = src.salesByChannel[c] || 0;
+                  });
+                  m.salesCount = src.salesCount || 0;
+                  SORK_SERVICES_CONST.forEach(sv => { m.revenueByService[sv] = src.revenueByService[sv] || 0; });
+               }
+               m.planOps = 50;
+               byManager[mgr].byCol[dk] = finalize(m);
+            });
+            columns.forEach(col => {
+               if (col.type === 'day') return;
+               const agg = emptyMetric();
+               col.dateKeys.forEach(dk => {
+                  const d = byManager[mgr].byCol[dk];
+                  if (!d) return;
+                  SORK_CHANNELS_CONST.forEach(c => {
+                     agg.opsByChannel[c] += d.opsByChannel[c];
+                     agg.salesByChannel[c] += d.salesByChannel[c];
+                  });
+                  agg.salesCount += d.salesCount;
+                  SORK_SERVICES_CONST.forEach(sv => { agg.revenueByService[sv] += d.revenueByService[sv]; });
+                  agg.planOps += d.planOps;
+               });
+               byManager[mgr].byCol[col.key] = finalize(agg);
+            });
+         });
+
+         return {
+            channels: SORK_CHANNELS_CONST,
+            services: SORK_SERVICES_CONST,
+            managers,
+            dailyPlanDefault: 50,
+            days,
+            columns,
+            byManager
+         };
+      },
+
+      // --- Существующие вспомогательные методы (Таблица 2 и Воронка) ---
+      getManagerResultRows(channels) {
+         const keys = Object.keys(channels);
+         const rows = [];
+         keys.forEach(k => {
+            rows.push({ type: 'channel', label: k, data: channels[k] });
+         });
+         rows.push({ type: 'total', label: 'Итого', data: channels });
+         return rows;
+      },
+
+      getManagerResultTotal(channels, status) {
+         let total = 0;
+         Object.values(channels).forEach(stMap => {
+            total += parseInt(stMap[status] || 0, 10);
+         });
+         return total;
+      },
+
+      getFunnelTableRows() {
+         const byMgr = this.data.leads?.funnel?.byManager || {};
+         const rows = [];
+         Object.keys(byMgr).forEach(mgr => {
+            const managerChannels = byMgr[mgr];
+            rows.push({ mgr: mgr, label: 'Всего лидов', type: 'totalLeads', data: managerChannels, isFirst: true });
+            rows.push({ mgr: mgr, label: 'Выход на продажу', type: 'progressToSales', data: managerChannels, isFirst: false });
+            rows.push({ mgr: mgr, label: 'Сделок', type: 'deals', data: managerChannels, isFirst: false });
+         });
+         return rows;
+      },
+      
+      formatFunnelCell(chData, type) {
+         if (!chData || chData[type] === undefined) return '-';
+         const val = parseInt(chData[type], 10);
+         if (type === 'totalLeads') return val;
+         const total = parseInt(chData['totalLeads'] || 0, 10);
+         if (total === 0) return `${val} (0%)`;
+         const pct = ((val / total) * 100).toFixed(1);
+         return `${val} (${pct}%)`;
+      },
+
+      getFunnelRowTotalFormatted(managerChannels, type) {
+         if (!managerChannels) return '-';
+         let sum = 0, sumTotalLeads = 0;
+         Object.values(managerChannels).forEach(chData => {
+            sum += parseInt(chData[type] || 0, 10);
+            sumTotalLeads += parseInt(chData['totalLeads'] || 0, 10);
+         });
+         if (sum === 0 && type !== 'totalLeads') return '-';
+         if (type === 'totalLeads') return sum;
+         if (sumTotalLeads === 0) return `${sum} (0%)`;
+         return `${sum} (${((sum / sumTotalLeads) * 100).toFixed(1)}%)`;
+      },
+
+      getFunnelGlobalChannelTotalFormatted(type, channel) {
+         let sum = 0, sumTotalLeads = 0;
+         const byMgr = this.data.leads?.funnel?.byManager || {};
+         Object.values(byMgr).forEach(mgrData => {
+            if (mgrData && mgrData[channel]) {
+               sum += parseInt(mgrData[channel][type] || 0, 10);
+               sumTotalLeads += parseInt(mgrData[channel]['totalLeads'] || 0, 10);
+            }
+         });
+         if (sum === 0 && type !== 'totalLeads') return '-';
+         if (type === 'totalLeads') return sum;
+         if (sumTotalLeads === 0) return `${sum} (0%)`;
+         return `${sum} (${((sum / sumTotalLeads) * 100).toFixed(1)}%)`;
+      },
+
+      getFunnelGrandTotalFormatted(type) {
+         let sum = 0, sumTotalLeads = 0;
+         const byMgr = this.data.leads?.funnel?.byManager || {};
+         Object.values(byMgr).forEach(mgrData => {
+            Object.values(mgrData).forEach(chData => {
+               sum += parseInt(chData[type] || 0, 10);
+               sumTotalLeads += parseInt(chData['totalLeads'] || 0, 10);
+            });
+         });
+         if (sum === 0 && type !== 'totalLeads') return '-';
+         if (type === 'totalLeads') return sum;
+         if (sumTotalLeads === 0) return `${sum} (0%)`;
+         return `${sum} (${((sum / sumTotalLeads) * 100).toFixed(1)}%)`;
+      },
+
+      getFunnelGrandTotal(type) {
+         let sum = 0;
+         const byMgr = this.data.leads?.funnel?.byManager || {};
+         Object.values(byMgr).forEach(mgrData => {
+            Object.values(mgrData).forEach(chData => {
+               sum += parseInt(chData[type] || 0, 10);
+            });
+         });
+         return sum;
+      },
+
+      resetFilters() {
+         this.filters.selectedManagers = [];
+         this.filters.selectedGroups = [];
+         this.filters.selectedDepts = [];
+         this.sorkManagerFilter = '';
+         
+         const startOfMonth = dayjs().startOf('month');
+         const endOfMonth = dayjs().endOf('month');
+         
+         this.filters.startDate = startOfMonth.toDate();
+         this.filters.endDate = endOfMonth.toDate();
+         
+         this.$refs.analyticDateStart.value = startOfMonth.format('DD.MM.YYYY');
+         this.$refs.analyticDateEnd.value = endOfMonth.format('DD.MM.YYYY');
+         
+         this.fetchData();
+      },
+
+      fetchData() {
+         this.loading = true;
+         this.error = null;
+         
+         const payload = {
+            startDate: this.$refs.analyticDateStart.value,
+            endDate: this.$refs.analyticDateEnd.value,
+            selectedManagers: Array.from(this.filters.selectedManagers),
+            selectedGroups: Array.from(this.filters.selectedGroups),
+            selectedDepts: Array.from(this.filters.selectedDepts)
+         };
+
+         if (this.sorkUsingLocalFiles) {
+            this.recomputeLocalSorkReport();
+         }
+
+         if (typeof google === 'undefined') {
+            setTimeout(() => {
+               this.data = this.getMockData(); 
+               this.options = { 
+                  managers: ['Трошина Ю. А.', 'Деньгина Л. Н.', 'Вдовина Н. В.'], 
+                  depts: ['ОТО', 'ОРК', 'ЕКЦ'], 
+                  groups: SORK_SERVICES_CONST.slice()
+               };
+               this.loading = false;
+               this.$nextTick(() => this.renderCharts());
+            }, 400);
+            return;
+         }
+
+         google.script.run
+           .withSuccessHandler(res => {
+              this.loading = false;
+              if (res.success) {
+                 this.data = res;
+                 this.options = res.filterOptions || this.options;
+                 if (res.tables?.sorkReport?.dailyPlanDefault !== undefined && this.sorkDailyPlan === 50) {
+                    this.sorkDailyPlan = res.tables.sorkReport.dailyPlanDefault;
+                 }
+                 this.$nextTick(() => this.renderCharts());
+              } else {
+                 this.error = res.error;
+              }
+           })
+           .withFailureHandler(err => {
+              this.loading = false;
+              this.error = err.message;
+           })
+           .getDashboardData(payload);
+      },
+
+      getMockData() {
+         // Тестовый генератор моковых данных СОРК за выбранный период
+         const sD = this.parseClientDate(this.$refs.analyticDateStart?.value) || dayjs().startOf('month').toDate();
+         const eD = this.parseClientDate(this.$refs.analyticDateEnd?.value) || dayjs().endOf('month').toDate();
+         const rawByMgr = {};
+         const mgrs = ['Трошина Ю. А.', 'Деньгина Л. Н.', 'Вдовина Н. В.'];
+         let cur = dayjs(sD).startOf('day');
+         const end = dayjs(eD).startOf('day');
+         let seed = 17;
+         const rand = max => { seed = (seed * 9301 + 49297) % 233280; return Math.floor((seed / 233280) * max); };
+
+         while (cur.isBefore(end) || cur.isSame(end, 'day')) {
+            const dk = cur.format('YYYY-MM-DD');
+            mgrs.forEach(m => {
+               if (!rawByMgr[m]) rawByMgr[m] = {};
+               const opsByChannel = {
+                  'Исходящий звонок': 10 + rand(22),
+                  'Новый визит в офис': 2 + rand(8),
+                  'Входящий звонок': 5 + rand(15),
+                  'Входящий в мессенджеры': 3 + rand(10),
+                  'Заявка ОТО в момент подключения УВБ': rand(5)
+               };
+               const salesByChannel = {
+                  'Исходящий звонок': rand(3),
+                  'Новый визит в офис': rand(4),
+                  'Входящий звонок': rand(3),
+                  'Входящий в мессенджеры': rand(2),
+                  'Заявка ОТО в момент подключения УВБ': rand(2)
+               };
+               const salesCount = Object.values(salesByChannel).reduce((a, b) => a + b, 0);
+               const revenueByService = {
+                  'УВБ': rand(2) * 18000,
+                  'АП': rand(2) * 6500,
+                  'ИД': rand(2) * 4500,
+                  'Ключи СУ МКД': rand(3) * 1200,
+                  'Платный ремонт МКД': rand(2) * 3200,
+                  'СУ ВБ': rand(2) * 9000,
+                  'Ключи в офисе': salesByChannel['Новый визит в офис'] * 450
+               };
+               rawByMgr[m][dk] = { opsByChannel, salesCount, salesByChannel, revenueByService };
+            });
+            cur = cur.add(1, 'day');
+         }
+
+         const mockSorkReport = this.buildSorkReportFromRaw(rawByMgr, dayjs(sD), dayjs(eD));
+
+         return {
+            sales: { 
+               kpi: { 
+                  totalRevenue: 1500000, 
+                  revenuePO: 450000, 
+                  deptRevenue: {'ОТО':1000000, 'ОРК':500000}, 
+                  groupsStats:{'УВБ':300000, 'Купоны':1200000}, 
+                  managerStats:{'Трошина Ю. А.':{revenue:250000,count:10}, 'Деньгина Л. Н.':{revenue:200000,count:8}}, 
+                  salesByMonth:{'2026-11-01':{revenue:1500000,count:45}},
+                  sourceStats:{'Входящий звонок': 12, 'Сайт': 25}
+               }, 
+               planFact: {
+                  plan: 2000000, 
+                  fact: 1500000, 
+                  chartLabels: ['2026-10', '2026-11'], 
+                  chartPlan: [1000000, 1000000], 
+                  chartFact: [800000, 700000]
+               }, 
+               meChart:[{monthKey:'2026-11',value:12000}] 
+            },
+            leads: { 
+               totalDeals: 150, 
+               potentialDeals: 40, 
+               totalSales: 25, 
+               conversionSuccessCount: 25, 
+               conversionTotalCount: 150, 
+               channels:{'Входящий в мессенджеры':50, 'Входящий звонок':100}, 
+               refusals:{'Дорого':10}, 
+               sorkOps:{'2026-11-15':45},
+               funnel: {
+                  byManager: {
+                     'Трошина Ю. А.': {
+                        'Входящий звонок': { totalLeads: 56, progressToSales: 39, deals: 5 },
+                        'Входящий в мессенджеры': { totalLeads: 12, progressToSales: 8, deals: 2 }
+                     },
+                     'Деньгина Л. Н.': {
+                        'Входящий звонок': { totalLeads: 84, progressToSales: 46, deals: 8 },
+                        'Входящий в мессенджеры': { totalLeads: 9, progressToSales: 5, deals: 1 }
+                     }
+                  },
+                  channels: ['Входящий звонок', 'Входящий в мессенджеры']
+               }
+            },
+            tables: {
+               sorkReport: mockSorkReport,
+               dates: mockSorkReport.days,
+               pivotResult: {
+                  'Трошина Ю. А.': {'Входящий звонок':{'Выполнена':5, 'Потенциальный':3}},
+                  'Деньгина Л. Н.': {'Исходящий звонок':{'Выполнена':4, 'Отказ':2}}
+               },
+               statuses:['Выполнена', 'Потенциальный', 'Отказ']
+            }
+         };
+      },
+
+      renderCharts() {
+         // --- SALES CHARTS ---
+         const meData = this.data.sales?.meChart || [];
+         const meLabels = meData.map(d => {
+            const formatted = dayjs(d.monthKey + '-01').format('MMMM YYYY');
+            return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+         });
+         this.createChart('chartME', 'bar', meLabels, [{
+            label: 'Выручка / МЕ',
+            data: meData.map(d=>d.value),
+            backgroundColor: '#1A73E8', 
+            borderRadius: 4
+         }]);
+
+         const pf = this.data.sales?.planFact || {};
+         const pfLabels = (pf.chartLabels || []).map(k => {
+            const formatted = dayjs(k + '-01').format('MMMM YYYY');
+            return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+         });
+         this.createChart('chartPlanFact', 'bar', pfLabels, [
+            { label: 'Факт', data: pf.chartFact || [], backgroundColor: '#1A73E8', borderRadius: 4 },
+            { label: 'План', data: pf.chartPlan || [], backgroundColor: '#E8EAED', borderRadius: 4 } 
+         ]);
+
+         const sm = this.data.sales?.kpi?.salesByMonth || {};
+         const smKeys = Object.keys(sm).sort();
+         const smLabels = smKeys.map(k => {
+            const formatted = dayjs(k).format('MMMM YYYY');
+            return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+         });
+         this.createChart('chartSalesMonth', 'bar', smLabels, [
+            { label: 'Выручка', data: smKeys.map(k=>sm[k].revenue), backgroundColor: '#8AB4F8', borderRadius: 4, order: 2, yAxisID: 'y' }, 
+            { label: 'Кол-во сделок', data: smKeys.map(k=>sm[k].count), type: 'line', borderColor: '#F9AB00', borderWidth: 3, pointBackgroundColor: '#fff', pointBorderWidth: 2, tension: 0.3, order: 1, yAxisID: 'y1' } 
+         ], {
+            scales: {
+               y: { position: 'left' },
+               y1: { position: 'right', grid: {drawOnChartArea: false} }
+            },
+            plugins: { tooltip: { mode: 'index', intersect: false } }
+         });
+
+         this.createDonut('chartGroups', this.data.sales?.kpi?.groupsStats);
+
+         const mg = this.data.sales?.kpi?.managerStats || {};
+         const mgLabels = Object.keys(mg);
+         this.createChart('chartManagers', 'bar', mgLabels, [
+            { label: 'Выручка', data: mgLabels.map(k=>mg[k].revenue), backgroundColor: '#1E8E3E', borderRadius: 4, yAxisID: 'y' }, 
+            { label: 'Кол-во', data: mgLabels.map(k=>mg[k].count), backgroundColor: '#81C995', borderRadius: 4, yAxisID: 'y1' }
+         ], {
+           indexAxis: 'y', 
+           scales: { y1: { position: 'right', grid: {drawOnChartArea: false} } }
+         });
+         
+         const src = this.data.sales?.kpi?.sourceStats || {};
+         this.createChart('chartSources', 'bar', Object.keys(src), [{
+            label: 'Количество', data: Object.values(src), backgroundColor: '#A142F4', borderRadius: 4 
+         }]);
+
+         // --- LEADS CHARTS ---
+         this.createDonut('chartChannels', this.data.leads?.channels);
+         this.createDonut('chartRefusals', this.data.leads?.refusals);
+         
+         // Отрисовка Диаграммы Воронки продаж
+         const totalLeads = this.getFunnelGrandTotal('totalLeads');
+         const totalProgress = this.getFunnelGrandTotal('progressToSales');
+         const totalDeals = this.getFunnelGrandTotal('deals');
+         this.renderFunnelChart(totalLeads, totalProgress, totalDeals);
+
+         this.renderSorkChart();
+      },
+
+      renderFunnelChart(leads, progress, deals) {
+         const id = 'chartFunnel';
+         if (this.charts[id]) this.charts[id].destroy();
+         const ctx = document.getElementById(id);
+         if (!ctx) return;
+
+         this.charts[id] = new Chart(ctx, {
+            type: 'bar',
+            data: {
+               labels: ['Всего лидов', 'Выход на продажу', 'Сделок'],
+               datasets: [{
+                  data: [leads, progress, deals],
+                  backgroundColor: ['#4285F4', '#F4B400', '#0F9D58'],
+                  borderRadius: 8,
+                  barThickness: 24
+               }]
+            },
+            plugins: [ChartDataLabels],
+            options: {
+               indexAxis: 'y',
+               responsive: true,
+               maintainAspectRatio: false,
+               plugins: {
+                  legend: { display: false },
+                  datalabels: {
+                     display: true,
+                     color: '#202124',
+                     align: 'right',
+                     anchor: 'end',
+                     offset: 6,
+                     font: { weight: '600', size: 11 },
+                     formatter: (value, ctx) => {
+                        if (ctx.dataIndex === 0) return value + ' (100%)';
+                        const baseVal = ctx.dataset.data[0];
+                        const pct = baseVal > 0 ? ((value / baseVal) * 100).toFixed(1) + '%' : '0%';
+                        return value + ' (' + pct + ')';
+                     }
+                  }
+               },
+               scales: {
+                  x: { 
+                     grid: { display: false }, 
+                     ticks: { display: false }, 
+                     border: { display: false },
+                     grace: '20%'
+                  },
+                  y: { grid: { display: false }, border: { display: false }, ticks: { font: { weight: '500' } } }
+               }
+            }
+         });
+      },
+
+      renderSorkChart() {
+         const raw = this.data.leads?.sorkOps || {};
+         let labels = Object.keys(raw).sort();
+         let values = labels.map(k => raw[k]);
+
+         if (this.sorkMode !== 'day') {
+            const agg = {};
+            labels.forEach((dateStr, i) => {
+               let key;
+               if (this.sorkMode === 'week') key = dayjs(dateStr).startOf('week').format('DD.MM') + ' (нед)';
+               if (this.sorkMode === 'month') {
+                  const formatted = dayjs(dateStr).format('MMMM YYYY');
+                  key = formatted.charAt(0).toUpperCase() + formatted.slice(1);
+               }
+               agg[key] = (agg[key] || 0) + values[i];
+            });
+            labels = Object.keys(agg);
+            values = Object.values(agg);
+         } else {
+            labels = labels.map(l => dayjs(l).format('DD.MM'));
+         }
+
+         this.createChart('chartSork', 'bar', labels, [{
+            label: 'Операции', data: values, backgroundColor: '#F06292', borderRadius: 4 
+         }]);
+      },
+
+      createChart(id, type, labels, datasets, extraOpts = {}) {
+         if (this.charts[id]) this.charts[id].destroy();
+         const ctx = document.getElementById(id);
+         if (!ctx) return;
+         
+         this.charts[id] = new Chart(ctx, {
+            type: type,
+            data: { labels, datasets },
+            options: {
+               responsive: true,
+               maintainAspectRatio: false,
+               plugins: {
+                  legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8 } },
+                  datalabels: { display: false } 
+               },
+               scales: {
+                   x: { grid: { display: false } },
+                   y: { border: { display: false } }
+               },
+               ...extraOpts
+            }
+         });
+      },
+
+      createDonut(id, dataObj) {
+         if (!dataObj) return;
+         const labels = Object.keys(dataObj);
+         const data = Object.values(dataObj);
+         const total = data.reduce((a,b)=>a+b, 0);
+         const colors = ['#4285F4', '#DB4437', '#F4B400', '#0F9D58', '#AB47BC', '#00ACC1', '#FF7043', '#9E9E9E'];
+
+         this.createChart(id, 'doughnut', labels, [{
+            data: data,
+            backgroundColor: colors,
+            borderWidth: 0
+         }], {
+            cutout: '70%',
+            plugins: {
+               tooltip: {
+                  callbacks: {
+                     label: function(ctx) {
+                        const val = ctx.raw;
+                        const perc = total > 0 ? ((val/total)*100).toFixed(1) + '%' : '0%';
+                        return ` ${ctx.label}: ${val} (${perc})`;
+                     }
+                  }
+               }
+            }
+         });
+      },
+
+      fmtMoney(v) {
+         return (v || 0).toLocaleString('ru-RU', { maximumFractionDigits: 0 }) + ' ₽';
+      },
+      getShare(part, total) {
+         if (!total) return '0%';
+         return ((part / total) * 100).toFixed(1) + '%';
+      },
+      formatDateShort(d) {
+         return dayjs(d).format('DD.MM');
+      }
+    };
+  }
+
+  // Глобальный мост инициализации для вызова из switchTab в index.html
+  window.initAnalytics = function() {
+     const el = document.querySelector('.analytic-root');
+     if (el && el.__x && el.__x.$data) {
+         el.__x.$data.fetchData();
+     }
+  };
+</script>
