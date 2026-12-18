@@ -1,6 +1,4 @@
 export const GAS_URL_STORAGE_KEY = 'crm_gas_webapp_url';
-const DEFAULT_GAS_WEB_APP_URL =
-  'https://script.google.com/macros/s/AKfycbxIJBGPUzA753qjVaqd5vryCD_VcSnFS00J1osyo-OnMXtfMRF_odW_W_VlXV2Sw0_7/exec';
 
 export function isValidGasWebAppUrl(raw: string): boolean {
   try {
@@ -23,9 +21,9 @@ export function getSavedGasUrl(): string {
       return saved.trim();
     }
   } catch {
-    return DEFAULT_GAS_WEB_APP_URL;
+    return '';
   }
-  return DEFAULT_GAS_WEB_APP_URL;
+  return '';
 }
 
 export function setSavedGasUrl(url: string): string {

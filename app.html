@@ -1021,7 +1021,7 @@ body.ny-home-active #view-my-space .dash-layout {
                 </div>
                 <div id="loginError" class="text-danger small mt-3 text-center"></div>
                 <div class="mt-3 pt-2 border-top text-center d-flex flex-column align-items-center gap-2">
-                    <button type="button" class="btn btn-link btn-sm text-muted text-decoration-none p-0" onclick="window.__openGasSetupModal && window.__openGasSetupModal()">
+                    <button type="button" class="btn btn-link btn-sm text-muted text-decoration-none p-0" onclick="window.dispatchEvent(new Event('crm:open-gas-setup'))">
                         <i class="bi bi-hdd-network me-1"></i>Настройка подключения к серверу
                     </button>
                     <div id="pwa-install-login-slot" class="d-flex justify-content-center"></div>
@@ -1237,7 +1237,7 @@ body.ny-home-active #view-my-space .dash-layout {
 
             <div class="ms-auto d-flex align-items-center flex-wrap gap-2 gap-md-3" id="googleTopPanelActions">
                 <div id="pwa-install-header-slot" class="d-flex align-items-center"></div>
-                <button type="button" class="btn btn-light btn-sm rounded-pill px-3 py-2 border d-flex align-items-center gap-2" onclick="window.__openGasSetupModal && window.__openGasSetupModal()" title="Настройка подключения к серверу">
+                <button type="button" class="btn btn-light btn-sm rounded-pill px-3 py-2 border d-flex align-items-center gap-2" onclick="window.dispatchEvent(new Event('crm:open-gas-setup'))" title="Настройка подключения к серверу">
                     <i class="bi bi-hdd-network text-primary"></i>
                     <span class="d-none d-md-inline">Сервер</span>
                 </button>
@@ -1297,7 +1297,7 @@ body.ny-home-active #view-my-space .dash-layout {
                             <div class="d-flex flex-wrap gap-2 justify-content-center" id="dropProfileAwards"></div>
                         </div>
                         <div class="p-2 bg-white text-center">
-                            <button class="btn btn-light w-100 text-dark text-start d-flex align-items-center justify-content-center rounded-pill my-1" onclick="window.__openGasSetupModal && window.__openGasSetupModal()">
+                            <button class="btn btn-light w-100 text-dark text-start d-flex align-items-center justify-content-center rounded-pill my-1" onclick="window.dispatchEvent(new Event('crm:open-gas-setup'))">
                                 <i class="bi bi-hdd-network me-2 text-primary"></i> Настройка сервера
                             </button>
                             <button class="btn btn-light w-100 text-danger text-start d-flex align-items-center justify-content-center rounded-pill my-1" onclick="logout()">

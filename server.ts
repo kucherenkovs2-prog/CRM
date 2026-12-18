@@ -11,34 +11,27 @@ const gzipAsync = promisify(zlib.gzip);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DEFAULT_GAS_URL =
-  'https://script.google.com/macros/s/AKfycbxIJBGPUzA753qjVaqd5vryCD_VcSnFS00J1osyo-OnMXtfMRF_odW_W_VlXV2Sw0_7/exec';
-
-function getDefaultGasUrl(): string {
-  const configured = (process.env.GAS_WEBAPP_URL || '').trim();
-  return configured || DEFAULT_GAS_URL;
-}
-
 function resolveGasUrl(overrideUrl?: unknown): string {
-  if (typeof overrideUrl === 'string') {
-    const trimmed = overrideUrl.trim();
-    if (trimmed) {
-      try {
-        const parsed = new URL(trimmed);
-        if (
-          parsed.protocol === 'https:' &&
-          (parsed.hostname === 'script.google.com' ||
-            parsed.hostname.endsWith('.script.google.com') ||
-            parsed.hostname.endsWith('.googleusercontent.com'))
-        ) {
-          return parsed.toString();
-        }
-      } catch {
-        // Fallback to default on invalid URL
-      }
+  const configured = (process.env.GAS_WEBAPP_URL || '').trim();
+  const candidate = typeof overrideUrl === 'string' && overrideUrl.trim()
+    ? overrideUrl.trim()
+    : configured;
+  if (!candidate) return '';
+
+  try {
+    const parsed = new URL(candidate);
+    if (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'script.google.com' ||
+        parsed.hostname.endsWith('.script.google.com') ||
+        parsed.hostname.endsWith('.googleusercontent.com'))
+    ) {
+      return parsed.toString();
     }
+  } catch {
+    return '';
   }
-  return getDefaultGasUrl();
+  return '';
 }
 
 interface GasCallOutcome {
@@ -382,6 +375,17 @@ async function startServer() {
 
   app.get('/api/gas/status', async (req: Request, res: Response) => {
     const gasUrl = resolveGasUrl(req.query?.gasUrl);
+    if (!gasUrl) {
+      res.json({
+        connected: false,
+        missingDoPost: false,
+        authRequired: false,
+        code: 'NO_GAS_URL',
+        url: '',
+        message: 'Укажите ссылку сервера в настройках подключения.',
+      });
+      return;
+    }
     const outcome = await forwardToGas(gasUrl, '__ping', []);
 
     if (outcome.ok) {
@@ -415,6 +419,15 @@ async function startServer() {
     const args = Array.isArray(req.body?.args) ? req.body.args : [];
     const force = req.body?.force === true;
     const gasUrl = resolveGasUrl(req.body?.gasUrl);
+
+    if (!gasUrl) {
+      res.status(400).json({
+        ok: false,
+        code: 'NO_GAS_URL',
+        error: 'Укажите ссылку сервера в настройках подключения.',
+      });
+      return;
+    }
 
     if (!fn) {
       res.status(400).json({

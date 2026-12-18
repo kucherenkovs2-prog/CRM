@@ -240,7 +240,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
 }
 
 export default function App() {
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(() => !getSavedGasUrl());
   const [status, setStatus] = useState<GasStatusResponse | null>(null);
   const [urlInput, setUrlInput] = useState<string>(() => getSavedGasUrl());
   const [urlError, setUrlError] = useState<string | null>(null);
@@ -301,7 +301,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    window.__openGasSetupModal = () => {
+    const openSetupModal = () => {
       const active = getSavedGasUrl();
       setUrlInput(active);
       setUrlError(null);
@@ -309,6 +309,8 @@ export default function App() {
       setIsOpen(true);
       if (active) checkStatus(false, active);
     };
+    window.__openGasSetupModal = openSetupModal;
+    window.addEventListener('crm:open-gas-setup', openSetupModal);
 
     window.__onGasSyncStateChange = (syncState: GasSyncState) => {
       setPendingWrites(syncState.pendingWrites || 0);
@@ -336,6 +338,7 @@ export default function App() {
     }
 
     return () => {
+      window.removeEventListener('crm:open-gas-setup', openSetupModal);
       delete window.__openGasSetupModal;
       delete window.__onGasConnectionIssue;
       delete window.__onGasSyncStateChange;
