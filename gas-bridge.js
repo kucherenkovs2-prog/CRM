@@ -11,8 +11,6 @@
   }
 
   var GAS_URL_STORAGE_KEY = 'crm_gas_webapp_url';
-  var DEFAULT_GAS_WEB_APP_URL =
-    'https://script.google.com/macros/s/AKfycbxIJBGPUzA753qjVaqd5vryCD_VcSnFS00J1osyo-OnMXtfMRF_odW_W_VlXV2Sw0_7/exec';
 
   var missingDoPostNotified = false;
   var forceRefreshNext = new Set();
@@ -50,7 +48,7 @@
     } catch (_e) {
       // ignore storage errors
     }
-    return DEFAULT_GAS_WEB_APP_URL;
+    return '';
   }
 
   window.__getGasUrl = getActiveGasUrl;
@@ -281,6 +279,7 @@
   function executeFetch(fnName, args, force) {
     var gasUrl = getActiveGasUrl();
     if (!gasUrl) {
+      notifyGasSetupIssue('NO_GAS_URL', 'Укажите ссылку сервера в настройках подключения.');
       return Promise.resolve({
         ok: false,
         code: 'NO_GAS_URL',
