@@ -248,10 +248,14 @@ export default function App() {
   const [pendingWrites, setPendingWrites] = useState(0);
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const [loginSlot, setLoginSlot] = useState<HTMLElement | null>(null);
+  const [gasSetupHeaderSlot, setGasSetupHeaderSlot] = useState<HTMLElement | null>(null);
+  const [gasSetupLoginSlot, setGasSetupLoginSlot] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
     setHeaderSlot(document.getElementById('pwa-install-header-slot'));
     setLoginSlot(document.getElementById('pwa-install-login-slot'));
+    setGasSetupHeaderSlot(document.getElementById('gas-setup-header-slot'));
+    setGasSetupLoginSlot(document.getElementById('gas-setup-login-slot'));
   }, []);
 
   const checkStatus = useCallback(async (openOnIssue = false, overrideUrl?: string) => {
@@ -300,15 +304,16 @@ export default function App() {
     }
   }, []);
 
+  const openSetupModal = useCallback(() => {
+    const active = getSavedGasUrl();
+    setUrlInput(active);
+    setUrlError(null);
+    if (!active) setStatus(null);
+    setIsOpen(true);
+    if (active) checkStatus(false, active);
+  }, [checkStatus]);
+
   useEffect(() => {
-    const openSetupModal = () => {
-      const active = getSavedGasUrl();
-      setUrlInput(active);
-      setUrlError(null);
-      if (!active) setStatus(null);
-      setIsOpen(true);
-      if (active) checkStatus(false, active);
-    };
     window.__openGasSetupModal = openSetupModal;
     window.addEventListener('crm:open-gas-setup', openSetupModal);
 
@@ -343,7 +348,7 @@ export default function App() {
       delete window.__onGasConnectionIssue;
       delete window.__onGasSyncStateChange;
     };
-  }, [checkStatus]);
+  }, [checkStatus, openSetupModal]);
 
   const handleSaveAndVerifyUrl = async () => {
     const clean = urlInput.trim();
@@ -379,6 +384,31 @@ export default function App() {
     <>
       {headerSlot && createPortal(<PWAInstallButton />, headerSlot)}
       {loginSlot && createPortal(<PWAInstallButton compact />, loginSlot)}
+      {gasSetupHeaderSlot &&
+        createPortal(
+          <button
+            type="button"
+            className="btn btn-light btn-sm rounded-pill px-3 py-2 border d-flex align-items-center gap-2"
+            onClick={openSetupModal}
+            title="Настройка подключения к серверу"
+          >
+            <i className="bi bi-hdd-network text-primary" />
+            <span className="d-none d-md-inline">Сервер</span>
+          </button>,
+          gasSetupHeaderSlot,
+        )}
+      {gasSetupLoginSlot &&
+        createPortal(
+          <button
+            type="button"
+            className="btn btn-link btn-sm text-muted text-decoration-none p-0"
+            onClick={openSetupModal}
+          >
+            <i className="bi bi-hdd-network me-1" />
+            Настройка подключения к серверу
+          </button>,
+          gasSetupLoginSlot,
+        )}
       <OfflineIndicator />
 
       {pendingWrites > 0 && (

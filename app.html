@@ -1021,9 +1021,7 @@ body.ny-home-active #view-my-space .dash-layout {
                 </div>
                 <div id="loginError" class="text-danger small mt-3 text-center"></div>
                 <div class="mt-3 pt-2 border-top text-center d-flex flex-column align-items-center gap-2">
-                    <button type="button" class="btn btn-link btn-sm text-muted text-decoration-none p-0" onclick="window.dispatchEvent(new Event('crm:open-gas-setup'))">
-                        <i class="bi bi-hdd-network me-1"></i>Настройка подключения к серверу
-                    </button>
+                    <div id="gas-setup-login-slot"></div>
                     <div id="pwa-install-login-slot" class="d-flex justify-content-center"></div>
                 </div>
             </form>
@@ -1237,10 +1235,7 @@ body.ny-home-active #view-my-space .dash-layout {
 
             <div class="ms-auto d-flex align-items-center flex-wrap gap-2 gap-md-3" id="googleTopPanelActions">
                 <div id="pwa-install-header-slot" class="d-flex align-items-center"></div>
-                <button type="button" class="btn btn-light btn-sm rounded-pill px-3 py-2 border d-flex align-items-center gap-2" onclick="window.dispatchEvent(new Event('crm:open-gas-setup'))" title="Настройка подключения к серверу">
-                    <i class="bi bi-hdd-network text-primary"></i>
-                    <span class="d-none d-md-inline">Сервер</span>
-                </button>
+                <div id="gas-setup-header-slot"></div>
                 <div class="dropdown">
                     <button class="btn btn-light rounded-circle p-2 border-0" data-bs-toggle="dropdown" aria-expanded="false" title="Сервисы">
                         <i class="bi bi-grid-3x3-gap fs-5 text-secondary"></i>
